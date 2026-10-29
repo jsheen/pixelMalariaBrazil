@@ -19,7 +19,24 @@ library(pak)
 library(glmmTMB)
 library(scales)
 library(viridis)
+library(units)
 set.seed(0)
+
+# # Check average size of localities (it's a little over 1 square km)
+# test <- st_read("~/malaria/weekly/code/loc/loc_data/Localidade_29072025")
+# # 1. Check geometry type and CRS
+# table(st_geometry_type(test))
+# st_crs(test)
+# # 2. Fix any invalid polygons
+# test <- st_make_valid(test)
+# # 3. Project to an equal-area CRS for Brazil (Albers, SIRGAS 2000)
+# test_ea <- st_transform(test, "+proj=aea +lat_1=-2 +lat_2=-22 +lat_0=-12 +lon_0=-54 +datum=WGS84 +units=m")
+# # 4. Area in km²
+# test_ea$area_km2 <- as.numeric(set_units(st_area(test_ea), km^2))
+# # 5. Summaries
+# mean(test_ea$area_km2, na.rm = TRUE)
+# median(test_ea$area_km2, na.rm = TRUE)
+# summary(test_ea$area_km2)
 
 # Look at overlap of spatial points
 # st_read accepts the folder or the .shp file itself
@@ -64,474 +81,418 @@ for (fyear in 2003:2024) {
 plot(years, tots_prim, type='l', ylim=c(0, max(tots_prim)))
 lines(years, tots_sec)
 
-# Monthly deforestation 2019-2024 (764 municipalities)
-batches <- 1:10
-monthly_defo <- rbindlist(lapply(batches, function(batch) {
-  fread(paste0('~/pixelMalariaBrazil/data/predict_defo_deter/Weekly_Alerta_PrimSec_7km_batch_', batch, '.csv'))
-}))
+# Monthly deforestation 2019-2024 (16,000 localities)
+# =================================================================
+# Locality-level monthly deforestation (MapBiomas Alerta, 7 km buffers)
+# 2019-2024, ~16,000 localities
+# =================================================================
+library(data.table)
+library(ggplot2)
+library(sf)
 
-
-# Split the Data by Age, which is primary or secondary deforestation classification
-monthly_defo_age_0 <- monthly_defo %>% filter(age == -1)
-monthly_defo_age_not0 <- monthly_defo %>% filter(age > -1)
-
-# Plot the annual distribution of secondary deforestation, and month distribution
-annual_summary <- monthly_defo_age_not0 %>%
-  group_by(year) %>%
-  summarise(total_area = sum(area_ha, na.rm = TRUE), .groups = 'drop')
-ggplot(annual_summary, aes(x = year, y = total_area)) +
-  geom_bar(stat = "identity", fill = "steelblue", color = "white", width = 0.6) + 
-  theme_minimal() +
-  labs(title = "Secondary deforestation", x = "Year", y = "Area (ha)")
-monthly_summary <- monthly_defo_age_not0 %>%
-  group_by(year, month) %>%
-  summarise(total_area = sum(area_ha, na.rm = TRUE), .groups = 'drop') %>%
-  mutate(month_label = factor(month, levels = 1:12, 
-                              labels = c("Jan", "Feb", "Mar", "Apr", "May", "Jun", 
-                                         "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")))
-ggplot(monthly_summary, aes(x = month_label, y = total_area)) +
-  geom_bar(stat = "identity", fill = "chocolate3", color = "white", width = 0.5) +
-  facet_wrap(~year, ncol = 1, scales = "free_y") +
-  theme_minimal() +
-  labs(title = "Monthly Deforestation", x = "Month", y = "Area (ha)")
-
-# Reallocate the January 2020 surplus (for both primary and secondary)
-# Calculate January 2020 totals per municipality
-jan_totals <- monthly_defo %>%
-  dplyr::filter(year == 2020, month == 1) %>%
-  group_by(mun_exp) %>%
-  summarise(jan_sum = sum(area_ha, na.rm = TRUE), .groups = "drop")
-monthly_defo_reallocated <- monthly_defo %>%
-  left_join(jan_totals, by = "mun_exp") %>%
-  mutate(jan_sum = coalesce(jan_sum, 0)) %>%
-  group_by(mun_exp, year, month) %>%
-  mutate(
-    total_month_area = sum(area_ha, na.rm = TRUE),
-    prop = ifelse(total_month_area == 0, 1/n(), area_ha / total_month_area),
-    addition = jan_sum / 12,
-    
-    # Calculate the new area column
-    area_ha_adjusted = case_when(
-      year == 2020 & month == 1 ~ addition * prop,
-      year == 2020 & month != 1 ~ area_ha + (addition * prop),
-      TRUE ~ area_ha
-    )
-  ) %>%
-  ungroup()
-comparison_data <- monthly_defo_reallocated %>%
-  group_by(year, month) %>%
-  summarise(
-    Original = sum(area_ha, na.rm = TRUE),
-    Redistributed = sum(area_ha_adjusted, na.rm = TRUE),
-    .groups = "drop"
-  ) %>%
-  mutate(plot_date = as.Date(paste(year, month, "01", sep = "-"))) %>%
-  pivot_longer(cols = c(Original, Redistributed), 
-               names_to = "Status", 
-               values_to = "Total_Area_ha")
-ggplot(comparison_data, aes(x = plot_date, y = Total_Area_ha, color = Status, linetype = Status)) +
-  geom_line(linewidth = 1) +
-  scale_color_manual(values = c("Original" = "gray70", "Redistributed" = "firebrick")) +
-  scale_linetype_manual(values = c("Original" = "dashed", "Redistributed" = "solid")) +
-  scale_x_date(date_labels = "%Y", date_breaks = "1 year") +
-  theme_minimal() +
-  labs(
-    title = "Impact of January 2020 Deforestation Redistribution",
-    subtitle = "Comparing the raw satellite reporting spike vs. the smoothed 12-month allocation",
-    x = "Year",
-    y = "Total Area (ha)",
-    color = "Data Version",
-    linetype = "Data Version"
-  ) +
-  theme(legend.position = "bottom")
-# Check before and after
-comparison_totals <- tibble(
-  Version = c("Before Reallocation", "After Reallocation"),
-  Total_ha_2020 = c(
-    # Summing original area for the year 2020
-    monthly_defo %>% 
-      filter(year == 2020) %>% 
-      summarise(total = sum(area_ha, na.rm = TRUE)) %>% 
-      pull(total),
-    
-    # Summing reallocated area for the year 2020
-    monthly_defo_reallocated %>% 
-      filter(year == 2020) %>% 
-      summarise(total = sum(area_ha, na.rm = TRUE)) %>% 
-      pull(total)
-  )
-)
-print(comparison_totals)
-identical_totals <- all.equal(comparison_totals$Total_ha_2020[1], 
-                              comparison_totals$Total_ha_2020[2])
-if (!identical_totals) {
-  stop('Error in reallocation.')
+# -----------------------------------------------------------------
+# 1. Load GEE batches
+# -----------------------------------------------------------------
+defo <- rbindlist(lapply(1:10, function(b)
+  fread(sprintf('~/pixelMalariaBrazil/data/predict_defo_deter/Monthly_Alerta_PrimSec_7km_batch_%d.csv', b))))
+defo[, deforestation_m2 := as.numeric(deforestation_m2)]   # avoid integer overflow / type clashes
+defo_wide <- dcast(defo, static_id + year + month ~ defo_type,
+                   value.var = "deforestation_m2", fill = 0)
+locs <- st_read("~/pixelMalariaBrazil/shapefile/locs_sf", quiet = TRUE)
+ids  <- unique(locs$unique_id)
+# make id types match before joining
+if (is.character(ids) || is.character(defo_wide$static_id)) {
+  ids <- as.character(ids)
+  defo_wide[, static_id := as.character(static_id)]
 }
+missing_ids <- setdiff(unique(defo_wide$static_id), ids)
+if (length(missing_ids) > 0)
+  warning(length(missing_ids), " ids in the GEE output are not in the locality file")
+grid <- CJ(static_id = ids, year = 2019:2024, month = 1:12)
+defo_full <- defo_wide[grid, on = .(static_id, year, month)]
+type_cols <- intersect(c("primary", "secondary", "other"), names(defo_full))
+for (v in type_cols) set(defo_full, which(is.na(defo_full[[v]])), v, 0)
+setorder(defo_full, static_id, year, month)
+defo_full[, time_code := year * 100L + month]
+stopifnot(nrow(defo_full) == length(ids) * 72)
+long_full <- melt(defo_full, id.vars = c("static_id", "year", "month"),
+                  measure.vars = type_cols, variable.name = "defo_type",
+                  value.name = "deforestation_m2")
+tot <- long_full[, .(km2 = sum(deforestation_m2) / 1e6), by = .(year, month, defo_type)]
+ggplot(tot, aes(month, km2, colour = factor(year))) +
+  geom_line(linewidth = 0.8) +
+  facet_wrap(~ defo_type, scales = "free_y", ncol = 1) +
+  scale_x_continuous(breaks = 1:12, labels = month.abb) +
+  labs(x = NULL, y = "Deforestation within 7 km buffers (km²)", colour = "Year") +
+  theme_minimal()
+annual <- long_full[, .(km2 = sum(deforestation_m2) / 1e6), by = .(year, defo_type)]
+ggplot(annual, aes(factor(year), km2, fill = defo_type)) +
+  geom_col(position = "dodge") +
+  labs(x = NULL, y = "Deforestation within 7 km buffers (km²)", fill = NULL) +
+  theme_minimal()
+tot[, date := as.IDate(sprintf("%d-%02d-01", year, month))]
+ggplot(tot, aes(date, km2, colour = defo_type)) +
+  geom_line(linewidth = 0.7) +
+  scale_x_date(date_breaks = "1 year", date_labels = "%Y") +
+  labs(x = NULL, y = "Deforestation within 7 km buffers (km²)", colour = NULL) +
+  theme_minimal()
+realloc_jan2020_wide <- function(d, id = "static_id", cols = type_cols) {
+  d <- copy(as.data.table(d))
+  cols <- intersect(cols, names(d))
+  d[, `:=`(year = as.integer(year), month = as.integer(month))]
+  d[, (cols) := lapply(.SD, as.numeric), .SDcols = cols]
+  
+  # safety: make sure every id has all 12 months of 2020
+  g <- CJ(tmp = unique(d[[id]]), year = 2020L, month = 1:12)
+  setnames(g, "tmp", id)
+  d <- merge(d, g, by = c(id, "year", "month"), all = TRUE)
+  for (v in cols) set(d, which(is.na(d[[v]])), v, 0)
+  
+  for (v in cols) {
+    adj <- paste0(v, "_adjusted")
+    d[, jan_ := sum(get(v)[year == 2020L & month == 1L]), by = id]
+    d[, (adj) := fcase(year == 2020L & month == 1L, jan_ / 12,
+                       year == 2020L,                get(v) + jan_ / 12,
+                       default = get(v))]
+  }
+  d[, jan_ := NULL]
+  d[, time_code := year * 100L + month]
+  setorderv(d, c(id, "year", "month"))
+  d[]
+}
+check_realloc_wide <- function(out, cols = type_cols) {
+  chk <- rbindlist(lapply(cols, function(v) out[year == 2020, .(
+    type   = v,
+    before = sum(get(v)),
+    after  = sum(get(paste0(v, "_adjusted"))))]))
+  print(chk)
+  if (!isTRUE(all.equal(chk$before, chk$after))) stop("2020 totals changed in reallocation")
+  message("OK: 2020 totals preserved for every type")
+}
+plot_realloc_wide <- function(out, cols = type_cols) {
+  s <- rbindlist(lapply(cols, function(v) out[, .(
+    type          = v,
+    Original      = sum(get(v)) / 1e6,
+    Redistributed = sum(get(paste0(v, "_adjusted"))) / 1e6), by = .(year, month)]))
+  s[, date := as.IDate(sprintf("%d-%02d-01", year, month))]
+  s <- melt(s, measure.vars = c("Original", "Redistributed"),
+            variable.name = "Status", value.name = "km2")
+  ggplot(s, aes(date, km2, colour = Status, linetype = Status)) +
+    geom_line(linewidth = 0.8) +
+    facet_wrap(~ type, ncol = 1, scales = "free_y") +
+    scale_colour_manual(values = c(Original = "gray60", Redistributed = "firebrick")) +
+    scale_linetype_manual(values = c(Original = "dashed", Redistributed = "solid")) +
+    scale_x_date(date_breaks = "1 year", date_labels = "%Y") +
+    labs(x = NULL, y = "Deforestation within 7 km buffers (km²)",
+         title = "January 2020 redistribution") +
+    theme_minimal() + theme(legend.position = "bottom")
+}
+defo_realloc <- realloc_jan2020_wide(defo_full)
+check_realloc_wide(defo_realloc)
+plot_realloc_wide(defo_realloc)
+profile_ba <- rbind(
+  defo_realloc[, .(km2 = sum(primary + secondary + other) / 1e6,
+                   version = "Before reallocation"), by = .(year, month)],
+  defo_realloc[, .(km2 = sum(primary_adjusted + secondary_adjusted + other_adjusted) / 1e6,
+                   version = "After reallocation"), by = .(year, month)]
+)
+profile_ba[, version := factor(version, levels = c("Before reallocation", "After reallocation"))]
+ggplot(profile_ba, aes(month, km2, colour = factor(year))) +
+  geom_line(linewidth = 0.9) +
+  geom_point(size = 1.5) +
+  facet_wrap(~ version, nrow = 1) +
+  scale_x_continuous(breaks = 1:12, labels = month.abb) +
+  labs(x = NULL, y = "Total deforestation within 7 km buffers (km²)", colour = "Year",
+       title = "Monthly profile, all types combined") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
 
-# Seasonal trend data after reallocation (first for primary)
-seasonal_data <- monthly_defo_reallocated[which(monthly_defo_reallocated$age == -1),] %>%
-  group_by(month) %>%
-  summarise(total_ha = sum(area_ha_adjusted, na.rm = TRUE), .groups = "drop")
-ggplot(seasonal_data, aes(x = factor(month), y = total_ha, group = 1)) +
+# Seasonality profiles
+seasonal_data <- melt(
+  defo_realloc,
+  id.vars = c("static_id", "year", "month"),
+  measure.vars = paste0(type_cols, "_adjusted"),
+  variable.name = "defo_type", value.name = "m2"
+)[, .(total_km2 = sum(m2) / 1e6), by = .(month, defo_type)]
+seasonal_data[, defo_type := sub("_adjusted", "", defo_type)]
+ggplot(seasonal_data, aes(x = factor(month), y = total_km2, group = 1)) +
   geom_area(fill = "steelblue", alpha = 0.3) +
   geom_line(color = "steelblue", linewidth = 1.2) +
   geom_point(color = "steelblue", size = 2) +
-  scale_x_discrete(labels = month.abb) + # Converts 1-12 to Jan-Dec
+  facet_wrap(~ defo_type, ncol = 1, scales = "free_y") +
+  scale_x_discrete(labels = month.abb) +
   theme_minimal() +
   labs(
     title = "Seasonality of Deforestation in the Brazilian Amazon",
-    subtitle = "Aggregated monthly totals (Post-2020 Redistribution)",
-    x = "Month",
-    y = "Total Area (ha)"
+    subtitle = "Monthly totals within 7 km locality buffers, 2019–2024 (post-2020 redistribution)",
+    y = "Total area (km²)"
   ) +
-  theme(
-    panel.grid.minor = element_blank(),
-    axis.title.x = element_blank()
-  )
+  theme(panel.grid.minor = element_blank(), axis.title.x = element_blank())
 
-# Seasonal trend data after reallocation (for secondary)
-seasonal_data <- monthly_defo_reallocated[which(monthly_defo_reallocated$age > -1),] %>%
-  group_by(month) %>%
-  summarise(total_ha = sum(area_ha_adjusted, na.rm = TRUE), .groups = "drop")
-ggplot(seasonal_data, aes(x = factor(month), y = total_ha, group = 1)) +
-  geom_area(fill = "steelblue", alpha = 0.3) +
-  geom_line(color = "steelblue", linewidth = 1.2) +
-  geom_point(color = "steelblue", size = 2) +
-  scale_x_discrete(labels = month.abb) + # Converts 1-12 to Jan-Dec
-  theme_minimal() +
-  labs(
-    title = "Seasonality of Deforestation in the Brazilian Amazon",
-    subtitle = "Aggregated monthly totals (Post-2020 Redistribution)",
-    x = "Month",
-    y = "Total Area (ha)"
-  ) +
-  theme(
-    panel.grid.minor = element_blank(),
-    axis.title.x = element_blank()
-  )
+# =================================================================
+# Alert intensity distributions (seasonal profiles) by locality
+# Uses output of locality_monthly_defo.R (Jan 2020 already reallocated)
+# =================================================================
 
-# Seasonal trend data after reallocation (for secondary, one line per year)
-seasonal_data_yearly <- monthly_defo_reallocated %>%
-  filter(age > -1) %>% # Filter for secondary deforestation
-  group_by(year, month) %>%
-  summarise(total_ha = sum(area_ha_adjusted, na.rm = TRUE), .groups = "drop") %>%
-  mutate(year = as.factor(year)) # Convert year to a factor for distinct line colors
-ggplot(seasonal_data_yearly, aes(x = factor(month), y = total_ha, group = year, color = year)) +
-  geom_line(linewidth = 1.2) +
-  geom_point(size = 2) +
-  scale_x_discrete(labels = month.abb) + # Converts 1-12 to Jan-Dec
-  scale_color_viridis_d(option = "plasma") + # Uses the viridis palette loaded in your libraries
-  theme_minimal() +
-  labs(
-    title = "Seasonality of Secondary Deforestation in the Brazilian Amazon",
-    subtitle = "Monthly totals per year 2019-2024 (Post-2020 Redistribution)",
-    x = "Month",
-    y = "Total Area (ha)",
-    color = "Year"
-  ) +
-  theme(
-    panel.grid.minor = element_blank(),
-    axis.title.x = element_blank(),
-    legend.position = "bottom"
-  )
+# -----------------------------------------------------------------
+# Load reallocated locality-month data (complete grid, zeros included)
+# -----------------------------------------------------------------
+type_cols <- intersect(c("primary", "secondary", "other"), names(defo_realloc))
 
-# Split the allocated Data by Age, which is primary or secondary deforestation classification
-monthly_defo_age_0_reallocated <- monthly_defo_reallocated %>% filter(age == -1)
-monthly_defo_age_not0_reallocated <- monthly_defo_reallocated %>% filter(age > -1)
+defo_long <- melt(defo_realloc,
+                  id.vars = c("static_id", "year", "month"),
+                  measure.vars = paste0(type_cols, "_adjusted"),
+                  variable.name = "defo_type", value.name = "area")
+defo_long[, defo_type := sub("_adjusted", "", defo_type)]
 
-# Create the Alert intensity distribution Function
-analyze_deforest <- function(data_subset) {
-  if (nrow(data_subset) == 0) return(NULL)
+# -----------------------------------------------------------------
+# Intensity function
+#    zeros_as_unobserved = TRUE  -> only months with alerts enter the average
+#    zeros_as_unobserved = FALSE -> months without alerts count as 0
+#    (years with no deforestation at all are dropped either way)
+# -----------------------------------------------------------------
+analyze_deforest <- function(d, id = "static_id", zeros_as_unobserved = FALSE) {
+  d <- as.data.table(d)
+  if (zeros_as_unobserved) d <- d[area > 0]
+  if (nrow(d) == 0) return(NULL)
   
-  intensity <- data_subset %>%
-    group_by(mun_exp, year) %>%
-    mutate(total_year_area = sum(area_ha_adjusted, na.rm = TRUE)) %>%
-    group_by(mun_exp, year, month) %>%
-    summarize(month_area = sum(area_ha_adjusted, na.rm = TRUE),
-              total_year_area = first(total_year_area), .groups = "drop") %>%
-    
-    mutate(pct = ifelse(total_year_area > 0, month_area / total_year_area, 0)) %>%
-    
-    group_by(mun_exp, month) %>% 
-    summarize(
-      mean_pct = mean(pct, na.rm = TRUE),
-      calc_sd = coalesce(sd(pct, na.rm = TRUE), 0),
-      .groups = "drop_last"
-    ) %>% 
-    mutate(
-      # 1. Calculate CV scaled by 1/100
-      cv_scaled = ifelse(mean_pct > 0, (calc_sd / mean_pct) / 100, 0),
-      
-      # 2. Normalize intensity (the original seasonal fingerprint)
-      normalized_intensity = mean_pct / sum(mean_pct, na.rm = TRUE)
-    ) %>%
-    dplyr::select(-calc_sd) %>%
-    ungroup()
+  m <- d[, .(month_area = sum(area)), by = c(id, "year", "month")]
+  m[, total_year_area := sum(month_area), by = c(id, "year")]
+  m <- m[total_year_area > 0]
+  m[, pct := month_area / total_year_area]
   
-  return(intensity)
+  out <- m[, .(mean_pct = mean(pct),
+               calc_sd  = fcoalesce(sd(pct), 0)), by = c(id, "month")]
+  out[, cv_scaled := fifelse(mean_pct > 0, (calc_sd / mean_pct) / 100, 0)]
+  out[, normalized_intensity := mean_pct / sum(mean_pct), by = id]
+  out[, calc_sd := NULL]
+  setorderv(out, c(id, "month"))
+  out[]
 }
-results_age_0 <- analyze_deforest(monthly_defo_age_0_reallocated)
-results_age_not0 <- analyze_deforest(monthly_defo_age_not0_reallocated)
 
-# Plot intensities for 50 municipalities
-common_muns <- intersect(results_age_0$mun_exp, results_age_not0$mun_exp)
-sample_50 <- sample(common_muns, min(50, length(common_muns)))
-# Combine data for plotting
-plot_data <- bind_rows(
-  results_age_0 %>% filter(mun_exp %in% sample_50) %>% mutate(type = "Age == 0"),
-  results_age_not0 %>% filter(mun_exp %in% sample_50) %>% mutate(type = "Age > 0")
-)
-ggplot(plot_data, aes(x = month, y = normalized_intensity, group = mun_exp)) +
-  geom_line(alpha = 0.2, color = "grey") +
-  stat_summary(aes(group = 1), fun = mean, geom = "line", color = "blue", size = 1) +
-  facet_wrap(~type) +
-  scale_x_continuous(breaks = 1:12) +
-  theme_minimal() +
-  labs(title = "Seasonal Intensity: New Alerts (Age 0) vs. Older Alerts",
-       y = "Normalized Intensity", x = "Month")
-
-# Check that normalized intensity per municipality per year sums to 1
-intensity_check <- results_age_0 %>%
-  group_by(mun_exp) %>%
-  summarise(
-    sum_intensity = sum(normalized_intensity, na.rm = TRUE),
-    .groups = "drop"
-  )
-# Small tolerance (1e-10) to account for floating-point math
-discrepancies <- intensity_check %>%
-  filter(abs(sum_intensity - 1) > 1e-10)
-if (nrow(discrepancies) == 0) {
-  message("Success: normalized_intensity sums to exactly 1 for all municipalities and years.")
-} else {
-  warning("Discrepancies found in ", nrow(discrepancies), " groups.")
-  print(head(discrepancies))
+run_all_types <- function(zeros_as_unobserved) {
+  rbindlist(lapply(type_cols, function(tp) {
+    r <- analyze_deforest(defo_long[defo_type == tp], zeros_as_unobserved = zeros_as_unobserved)
+    if (!is.null(r)) r[, defo_type := tp]
+    r
+  }))
 }
-intensity_check <- results_age_not0 %>%
-  group_by(mun_exp) %>%
-  summarise(
-    sum_intensity = sum(normalized_intensity, na.rm = TRUE),
-    .groups = "drop"
-  )
-# Small tolerance (1e-10) to account for floating-point math
-discrepancies <- intensity_check %>%
-  filter(abs(sum_intensity - 1) > 1e-10)
+
+# main version: zeros observed
+results_zero  <- run_all_types(zeros_as_unobserved = FALSE)
+# comparison version: zeros unobserved (Arisco et al.-style)
+results_unobs <- run_all_types(zeros_as_unobserved = TRUE)
+
+# -----------------------------------------------------------------
+# Checks
+# -----------------------------------------------------------------
+# every locality should have all 12 months (zeros observed)
+print(results_zero[, .N, by = .(defo_type, static_id)][, .N, by = .(defo_type, months = N)])
+
+# each locality's intensities sum to 1
+discrepancies <- results_zero[, .(sum_intensity = sum(normalized_intensity)),
+                              by = .(defo_type, static_id)][abs(sum_intensity - 1) > 1e-10]
 if (nrow(discrepancies) == 0) {
-  message("Success: normalized_intensity sums to exactly 1 for all municipalities and years.")
+  message("Success: normalized_intensity sums to 1 for every locality and type.")
 } else {
-  warning("Discrepancies found in ", nrow(discrepancies), " groups.")
+  warning("Discrepancies found in ", nrow(discrepancies), " locality-types.")
   print(head(discrepancies))
 }
 
-# Get seasonality profile of alert intensity distribution
-global_prim_intensity <- results_age_0 %>%
-  group_by(month) %>%
-  summarise(
-    mean_intensity = mean(normalized_intensity, na.rm = TRUE),
-    sd_intensity = sd(normalized_intensity, na.rm = TRUE),
-    .groups = "drop"
-  ) %>%
-  mutate(month_label = factor(month, levels = 1:12, labels = month.abb))
-ggplot(global_prim_intensity, aes(x = month_label, y = mean_intensity, group = 1)) +
-  geom_ribbon(aes(ymin = mean_intensity - sd_intensity, 
-                  ymax = mean_intensity + sd_intensity), 
-              fill = "red", alpha = 0.2) +
-  geom_line(color = "red", linewidth = 1.2) +
-  geom_point(color = "red", size = 3) +
+# coverage: localities with a profile per type
+n_total <- uniqueN(defo_realloc$static_id)
+coverage <- results_zero[, .(n_localities = uniqueN(static_id)), by = defo_type]
+coverage[, pct := round(100 * n_localities / n_total, 1)]
+print(coverage)
+cat("Total localities:", n_total, "\n")
+
+# -----------------------------------------------------------------
+# Plot: intensities for 50 sampled localities (zeros observed)
+# -----------------------------------------------------------------
+common_locs <- Reduce(intersect, split(results_zero$static_id, results_zero$defo_type))
+sample_50   <- sample(common_locs, min(50, length(common_locs)))
+
+ggplot(results_zero[static_id %in% sample_50],
+       aes(month, normalized_intensity, group = static_id)) +
+  geom_line(alpha = 0.2, colour = "grey") +
+  stat_summary(aes(group = 1), fun = mean, geom = "line", colour = "blue", linewidth = 1) +
+  facet_wrap(~ defo_type) +
+  scale_x_continuous(breaks = 1:12, labels = month.abb) +
   theme_minimal() +
-  labs(
-    title = "Modeled Seasonality Profile: Primary Forest (Age == -1)",
-    x = "Month",
-    y = "Mean Normalized Intensity"
-  ) +
-  theme(
-    panel.grid.minor = element_blank(),
-    plot.title = element_text(face = "bold")
-  )
-#fwrite(global_prim_intensity, '~/Desktop/Emily/global_prim_intensity.csv')
-global_sec_intensity <- results_age_not0 %>%
-  group_by(month) %>%
-  summarise(
-    mean_intensity = mean(normalized_intensity, na.rm = TRUE),
-    sd_intensity = sd(normalized_intensity, na.rm = TRUE),
-    .groups = "drop"
-  ) %>%
-  mutate(month_label = factor(month, levels = 1:12, labels = month.abb))
-ggplot(global_sec_intensity, aes(x = month_label, y = mean_intensity, group = 1)) +
-  geom_ribbon(aes(ymin = mean_intensity - sd_intensity, 
-                  ymax = mean_intensity + sd_intensity), 
+  labs(title = "Seasonal intensity by deforestation type (50 sampled localities, zeros observed)",
+       y = "Normalized intensity", x = NULL)
+
+# -----------------------------------------------------------------
+# Global seasonality profiles (zeros observed)
+# -----------------------------------------------------------------
+global_intensity <- results_zero[, .(mean_intensity = mean(normalized_intensity),
+                                     sd_intensity   = sd(normalized_intensity)),
+                                 by = .(defo_type, month)][order(defo_type, month)]
+global_intensity[, month_label := factor(month, levels = 1:12, labels = month.abb)]
+print(global_intensity[, .(profile_sum = sum(mean_intensity)), by = defo_type])  # should be 1
+
+ggplot(global_intensity, aes(month_label, mean_intensity, group = 1)) +
+  geom_ribbon(aes(ymin = mean_intensity - sd_intensity,
+                  ymax = mean_intensity + sd_intensity),
               fill = "steelblue", alpha = 0.2) +
-  geom_line(color = "steelblue", linewidth = 1.2) +
-  geom_point(color = "steelblue", size = 3) +
+  geom_line(colour = "steelblue", linewidth = 1.2) +
+  geom_point(colour = "steelblue", size = 2.5) +
+  facet_wrap(~ defo_type, ncol = 1, scales = "free_y") +
   theme_minimal() +
-  labs(
-    title = "Modeled Seasonality Profile: Secondary Forest (Age > -1)",
-    x = "Month",
-    y = "Mean Normalized Intensity"
-  ) +
-  theme(
-    panel.grid.minor = element_blank(),
-    plot.title = element_text(face = "bold")
-  )
-#fwrite(global_sec_intensity, '~/Desktop/Emily/global_sec_intensity.csv')
+  labs(title = "Modeled seasonality profile by deforestation type (zeros observed)",
+       x = NULL, y = "Mean normalized intensity") +
+  theme(panel.grid.minor = element_blank(), plot.title = element_text(face = "bold"))
+
+# -----------------------------------------------------------------
+# Compare: zeros observed vs unobserved (a bit of a grey area)
+# -----------------------------------------------------------------
+compare <- rbind(
+  results_unobs[, .(mean_intensity = mean(normalized_intensity)), by = .(defo_type, month)][, method := "Zeros unobserved"],
+  results_zero[,  .(mean_intensity = mean(normalized_intensity)), by = .(defo_type, month)][, method := "Zeros observed"]
+)
+compare[, mean_intensity := mean_intensity / sum(mean_intensity), by = .(defo_type, method)]
+
+ggplot(compare, aes(month, mean_intensity, colour = method)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2) +
+  facet_wrap(~ defo_type, ncol = 1, scales = "free_y") +
+  scale_x_continuous(breaks = 1:12, labels = month.abb) +
+  labs(x = NULL, y = "Mean normalized intensity (rescaled to sum to 1)", colour = NULL,
+       title = "Seasonal profile: zeros unobserved vs observed") +
+  theme_minimal() + theme(legend.position = "bottom")
 
 # Now allocate annual data to monthly level ------------------------------------
-colnames(annual_defo) <- c('mun_exp', 'mun_name', 'cod_stt', 'nam_stt', 
-                           'year', 'primary_deforest_km2', 'secondary_deforest_km2')
-annual_defo$primary_deforest_m2 <- annual_defo$primary_deforest_km2 * 1e6
-annual_defo$secondary_deforest_m2 <- annual_defo$secondary_deforest_km2 * 1e6
+# =================================================================
+# Allocate annual MapBiomas deforestation to months using the
+# alert intensity distributions (Arisco et al.-style allocation)
+#
+# Requires from locality_alert_intensity.R:
+#   analyze_deforest(), defo_long, results_zero (or results_unobs)
+# =================================================================
+# -----------------------------------------------------------------
+# 1. Intensity profiles to use
+#    MapBiomas annual data only has primary and secondary, so the
+#    primary profile is built from primary + other alerts combined.
+# -----------------------------------------------------------------
+zeros_as_unobserved <- FALSE      # TRUE for the Arisco et al.-style profiles
 
-# Primary deforest allocation
-annual_defo_expanded <- annual_defo %>%
-  mutate(month = list(1:12)) %>% 
-  unnest(month)
-# Pre-calculate the Amazon-wide average CV for primary deforestation
-global_avg_cv_prim <- mean(results_age_0$cv_scaled, na.rm = TRUE)
-# Prepare Primary Global Fallback
-global_prim_fallback <- global_prim_intensity %>%
-  dplyr::select(month, mean_intensity)
-# Join and stochastically allocate
-prim_allocated <- annual_defo_expanded %>%
-  left_join(results_age_0, by = c("mun_exp", "month")) %>%
-  left_join(global_prim_fallback, by = "month") %>% 
-  group_by(mun_exp, year) %>%
-  mutate(
-    # Check for local data presence
-    has_data = sum(!is.na(normalized_intensity)) > 0,
-    
-    # Use global profile if local is missing
-    final_intensity = if_else(has_data, coalesce(normalized_intensity, 0), mean_intensity),
-    
-    # Use the pre-calculated global average CV instead of the grouped mean
-    final_cv = if_else(has_data, coalesce(cv_scaled, 0), global_avg_cv_prim),
-    
-    # Safety check: ensure final_cv and final_intensity are finite numbers
-    final_cv = if_else(is.finite(final_cv), final_cv, 0),
-    final_intensity = if_else(is.finite(final_intensity), final_intensity, 0),
-    
-    # Stochastic Draw
-    intensity_draw = final_intensity + rnorm(n(), mean = 0, sd = final_cv),
-    intensity_draw = pmax(intensity_draw, 0),
-    
-    # Renormalize to preserve mass balance
-    sum_draw = sum(intensity_draw, na.rm = TRUE),
-    adj_normalized_intensity = if_else(sum_draw > 0, intensity_draw / sum_draw, 1/12),
-    
-    # Distribute annual total
-    monthly_deforest_m2 = primary_deforest_m2 * adj_normalized_intensity
-  ) %>%
-  ungroup() %>%
-  dplyr::select(-mean_intensity, -final_intensity, -final_cv, -intensity_draw, -sum_draw)
-paste0(round(mean(prim_allocated$has_data) * 100, 1), " %")
+prim_long <- defo_long[defo_type %in% c("primary", "other"),
+                       .(area = sum(area)), by = .(static_id, year, month)]
+sec_long  <- defo_long[defo_type == "secondary"]
 
-# Check balance (annual primary_deforest_m2 should equal sum(monthly_deforest_m2))
-verification <- prim_allocated %>%
-  group_by(mun_exp, year) %>%
-  summarise(
-    original_annual = first(primary_deforest_m2),
-    sum_monthly = sum(monthly_deforest_m2),
-    .groups = "drop"
-  ) %>%
-  mutate(diff = original_annual - sum_monthly)
-summary(verification$diff)
+intensity_prim <- analyze_deforest(prim_long, id = "static_id",
+                                   zeros_as_unobserved = zeros_as_unobserved)
+intensity_sec  <- analyze_deforest(sec_long,  id = "static_id",
+                                   zeros_as_unobserved = zeros_as_unobserved)
 
-# Double check seasonal profile makes sense
-prim_seasonal <- prim_allocated %>%
-  group_by(month) %>%
-  summarise(total_m2 = sum(monthly_deforest_m2, na.rm = TRUE), .groups = "drop")
-ggplot(prim_seasonal, aes(x = factor(month), y = total_m2, group = 1)) +
-  # Area fill helps visualize the 'volume' of clearing throughout the year
-  geom_area(fill = "forestgreen", alpha = 0.2) +
-  geom_line(color = "forestgreen", linewidth = 1.2) +
-  geom_point(color = "forestgreen", size = 2) +
-  # Convert numeric months (1-12) to labels (Jan-Dec)
-  scale_x_discrete(labels = month.abb) + 
-  theme_minimal() +
-  labs(
-    title = "Monthly Seasonality Profile: Primary Deforestation",
-    x = "Month",
-    y = "Total Primary Deforestation (m2)"
-  ) +
-  theme(
-    panel.grid.minor = element_blank(),
-    axis.title.x = element_blank(),
-    plot.title = element_text(face = "bold")
-  )
+global_profile <- function(intensity) {
+  intensity[, .(mean_intensity = mean(normalized_intensity)), by = month][order(month)]
+}
+global_prim <- global_profile(intensity_prim)
+global_sec  <- global_profile(intensity_sec)
 
-# Secondary deforest allocation
-annual_defo_expanded_sec <- annual_defo %>%
-  mutate(month = list(1:12)) %>% 
-  unnest(month)
-global_sec_fallback <- global_sec_intensity %>%
-  dplyr::select(month, mean_intensity)
-# Calculate a single global average CV to use when a municipality has NO data
-global_avg_cv <- mean(results_age_not0$cv_scaled, na.rm = TRUE)
-# 2. JOIN AND STOCHASTICALLY ALLOCATE
-sec_allocated <- annual_defo_expanded_sec %>%
-  left_join(results_age_not0, by = c("mun_exp", "month")) %>%
-  left_join(global_sec_fallback, by = "month") %>% 
-  group_by(mun_exp, year) %>%
-  mutate(
-    has_data = sum(!is.na(normalized_intensity)) > 0,
-    
-    final_intensity = if_else(has_data, 
-                              coalesce(normalized_intensity, 0), 
-                              mean_intensity),
-    
-    # Use the pre-calculated global_avg_cv instead of a grouped mean
-    final_cv = if_else(has_data, 
-                       coalesce(cv_scaled, 0), 
-                       global_avg_cv),
-    
-    # Ensure final_cv is never NA or negative before passing to rnorm
-    final_cv = coalesce(final_cv, 0),
-    
-    # Generate the random variation
-    intensity_draw = final_intensity + rnorm(n(), mean = 0, sd = final_cv),
-    intensity_draw = pmax(intensity_draw, 0),
-    
-    sum_draw = sum(intensity_draw, na.rm = TRUE),
-    adj_normalized_intensity = if_else(sum_draw > 0, intensity_draw / sum_draw, 1/12),
-    
-    secondary_deforest_m2_adj = secondary_deforest_m2 * adj_normalized_intensity
-  ) %>%
-  ungroup() %>%
-  dplyr::select(-mean_intensity, -final_intensity, -final_cv, -intensity_draw, -sum_draw)
-paste0(round(mean(sec_allocated$has_data) * 100, 1), " %")
+# -----------------------------------------------------------------
+# 2. Allocation function
+#    annual:    one row per id x year, with the annual total in value_col (m2)
+#    intensity: id x month profile (normalized_intensity, cv_scaled)
+#    global:    month x mean_intensity fallback for ids without alerts
+#    stochastic = TRUE adds the N(0, cv_scaled) term; FALSE uses the
+#    expected profile (useful as a sensitivity check)
+# -----------------------------------------------------------------
+allocate_monthly <- function(annual, intensity, global, id, value_col,
+                             stochastic = TRUE) {
+  a <- as.data.table(annual)[, c(id, "year", value_col), with = FALSE]
+  setnames(a, value_col, "annual_m2")
+  a[is.na(annual_m2), annual_m2 := 0]
+  
+  # expand each id-year to 12 months
+  ex <- a[rep(seq_len(.N), each = 12)]
+  ex[, month := rep(1:12, times = nrow(a))]
+  
+  # join local and global profiles
+  ex <- merge(ex, intensity[, c(id, "month", "normalized_intensity", "cv_scaled"), with = FALSE],
+              by = c(id, "month"), all.x = TRUE)
+  ex <- merge(ex, global, by = "month", all.x = TRUE)
+  global_avg_cv <- mean(intensity$cv_scaled, na.rm = TRUE)
+  
+  # local profile if the id has any alert data, otherwise global
+  ex[, has_data := any(!is.na(normalized_intensity)), by = c(id, "year")]
+  ex[, final_intensity := fifelse(has_data, fcoalesce(normalized_intensity, 0), mean_intensity)]
+  ex[, final_cv        := fifelse(has_data, fcoalesce(cv_scaled, 0), global_avg_cv)]
+  ex[!is.finite(final_intensity), final_intensity := 0]
+  ex[!is.finite(final_cv),        final_cv := 0]
+  
+  # stochastic draw, truncated at 0, renormalized to preserve the annual total
+  if (stochastic) {
+    ex[, draw := pmax(final_intensity + rnorm(.N, 0, final_cv), 0)]
+  } else {
+    ex[, draw := final_intensity]
+  }
+  ex[, sum_draw := sum(draw), by = c(id, "year")]
+  ex[, share := fifelse(sum_draw > 0, draw / sum_draw, 1 / 12)]
+  ex[, monthly_m2 := annual_m2 * share]
+  
+  ex[, c("normalized_intensity", "cv_scaled", "mean_intensity",
+         "final_cv", "draw", "sum_draw") := NULL]
+  setorderv(ex, c(id, "year", "month"))
+  ex[]
+}
 
-# Verify balance
-verification_sec <- sec_allocated %>%
-  group_by(mun_exp, year) %>%
-  summarise(
-    original_annual = first(secondary_deforest_m2),
-    sum_monthly = sum(secondary_deforest_m2_adj, na.rm = TRUE),
-    .groups = "drop"
-  ) %>%
-  mutate(diff = original_annual - sum_monthly)
-print("Secondary Deforestation Mass Balance Summary:")
-summary(verification_sec$diff)
+check_allocation <- function(alloc, id, label) {
+  v <- alloc[, .(diff = first(annual_m2) - sum(monthly_m2)), by = c(id, "year")]
+  cat("\n", label, "- mass balance (should be ~0):\n"); print(summary(v$diff))
+  cat(label, "- share using local profile:",
+      round(100 * alloc[, mean(has_data)], 1), "%\n")
+}
 
-# Double check seasonal profile
-sec_seasonal <- sec_allocated %>%
-  group_by(month) %>%
-  summarise(total_m2 = sum(secondary_deforest_m2_adj, na.rm = TRUE), .groups = "drop")
-ggplot(sec_seasonal, aes(x = factor(month), y = total_m2, group = 1)) +
-  geom_area(fill = "steelblue", alpha = 0.2) +
-  geom_line(color = "steelblue", linewidth = 1.2) +
-  geom_point(color = "steelblue", size = 2) +
-  scale_x_discrete(labels = month.abb) + 
-  theme_minimal() +
-  labs(
-    title = "Seasonal Profile: Secondary Deforestation",
-    subtitle = "Aggregated monthly totals for secondary forest clearing",
-    x = "Month",
-    y = "Total Secondary Deforestation (m2)"
-  )
+plot_seasonal <- function(alloc, label, colour) {
+  s <- alloc[, .(total_km2 = sum(monthly_m2) / 1e6), by = month][order(month)]
+  ggplot(s, aes(factor(month), total_km2, group = 1)) +
+    geom_area(fill = colour, alpha = 0.2) +
+    geom_line(colour = colour, linewidth = 1.2) +
+    geom_point(colour = colour, size = 2) +
+    scale_x_discrete(labels = month.abb) +
+    theme_minimal() +
+    labs(title = paste("Monthly seasonality profile:", label),
+         x = NULL, y = "Total allocated deforestation (km²)") +
+    theme(panel.grid.minor = element_blank(), plot.title = element_text(face = "bold"))
+}
 
-# Write results
-fwrite(prim_allocated, '~/Desktop/Emily/prim_allocated.csv')
-fwrite(sec_allocated, '~/Desktop/Emily/sec_allocated.csv')
+# -----------------------------------------------------------------
+# 3. Annual MapBiomas deforestation per locality (7 km buffers)
+#    Needs: static_id, year, primary_deforest_m2, secondary_deforest_m2
+# -----------------------------------------------------------------
+annual_loc <- annual_defo
+setnames(annual_loc, "unique_id", "static_id")
 
+# make id types match the intensity tables before joining
+annual_loc[, static_id := as(static_id, class(intensity_prim$static_id))]
 
+prim_allocated <- allocate_monthly(annual_loc, intensity_prim, global_prim,
+                                   id = "static_id", value_col = "primary_deforest_m2")
+sec_allocated  <- allocate_monthly(annual_loc, intensity_sec,  global_sec,
+                                   id = "static_id", value_col = "secondary_deforest_m2")
+
+check_allocation(prim_allocated, "static_id", "Primary")
+check_allocation(sec_allocated,  "static_id", "Secondary")
+
+plot_seasonal(prim_allocated, "Primary deforestation",   "forestgreen")
+plot_seasonal(sec_allocated,  "Secondary deforestation", "steelblue")
+
+range(annual_loc$year)                                   # which years get allocated
+mean(unique(annual_loc$static_id) %in% intensity_prim$static_id)   # share of localities with a local profile. Defaults to global if there is no local profile
+
+# -----------------------------------------------------------------
+# 4. Combine and save
+# -----------------------------------------------------------------
+monthly_alloc <- merge(
+  prim_allocated[, .(static_id, year, month, primary_m2 = monthly_m2, has_data_prim = has_data)],
+  sec_allocated[,  .(static_id, year, month, secondary_m2 = monthly_m2, has_data_sec = has_data)],
+  by = c("static_id", "year", "month"), all = TRUE)
+monthly_alloc[, time_code := year * 100L + month]
+
+monthly_alloc <- monthly_alloc[which(monthly_alloc$year != '2002'),]
+fwrite(monthly_alloc, '~/pixelMalariaBrazil_secrets/locality_monthly_allocated.csv')
 
 
 
