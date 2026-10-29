@@ -21,6 +21,28 @@ library(scales)
 library(viridis)
 set.seed(0)
 
+# Look at overlap of spatial points
+# st_read accepts the folder or the .shp file itself
+locs <- st_read("~/pixelMalariaBrazil/shapefile/locs_sf")
+nrow(locs)
+st_crs(locs)
+# project to meters (Brazil Polyconic) so distances are exact and fast
+locs_m <- st_transform(locs, 5880)
+# neighbors within 14 km (each list includes the point itself, so subtract 1)
+nb14 <- st_is_within_distance(locs_m, dist = 14000)
+n_close <- lengths(nb14) - 1
+mean(n_close > 0) * 100        # % of localities with at least one other within 14 km
+summary(n_close)               # how many neighbors they typically have
+table(cut(n_close, c(-1, 0, 1, 3, 10, Inf),
+          labels = c("0", "1", "2-3", "4-10", ">10")))
+
+# nearest-neighbor distance for each locality (km)
+nn <- st_nearest_feature(locs_m)          # nearest *other* point
+nn_km <- as.numeric(st_distance(locs_m, locs_m[nn, ], by_element = TRUE)) / 1000
+summary(nn_km)
+mean(nn_km < 2) * 100                     # % essentially on top of another locality
+
+
 # Annual deforestation
 batches <- c(1:10)
 for (batch in batches) {
@@ -45,13 +67,9 @@ lines(years, tots_sec)
 # Monthly deforestation 2019-2024 (764 municipalities)
 batches <- 1:10
 monthly_defo <- rbindlist(lapply(batches, function(batch) {
-  fread(paste0('~/pixelMalariaBrazil/data/predict_defo_deter/Weekly_Deforestation_7km_batch_', batch, '.csv'))
+  fread(paste0('~/pixelMalariaBrazil/data/predict_defo_deter/Weekly_Alerta_PrimSec_7km_batch_', batch, '.csv'))
 }))
-# Rebuild week_start_date: Jan 1 of the year + (week - 1) * 7 days
-monthly_defo[, week_start_date := as.Date(paste0(year, "-01-01")) + (custom_week - 1) * 7]
 
-# Correction of age
-monthly_defo$age <- monthly_defo$age - 1
 
 # Split the Data by Age, which is primary or secondary deforestation classification
 monthly_defo_age_0 <- monthly_defo %>% filter(age == -1)
