@@ -126,14 +126,48 @@ equal_bins <- function(x, n) {
 }
 
 # -----------------------------------------------------------------
+# Starting values for the All model from the Rondônia fit
+# -----------------------------------------------------------------
+to_internal <- function(term, x) {
+  if (grepl("^size", term))             return(log(x))                     # NB size
+  if (grepl("zero-probability", term))  return(qlogis(x))                  # zero-inflation prob
+  if (grepl("^Precision", term))        return(log(x))                     # precisions
+  if (grepl("^Rho", term))              return(log((1 + x) / (1 - x)))     # AR1 correlation
+  if (grepl("^Phi", term))              return(qlogis(x))                  # BYM2 mixing
+  stop("Don't know how to convert hyperparameter: ", term)
+}
+
+hp_file <- paste0(out_dir, "RO_locality_hyperpar.csv")
+hp <- fread(hp_file)
+val_col <- if ("mode" %in% names(hp)) "mode" else "0.5quant"   # posterior mode if saved
+theta_start <- mapply(to_internal, hp$term, hp[[val_col]])
+names(theta_start) <- hp$term
+print(round(theta_start, 3))
+
+# -----------------------------------------------------------------
 # 4. Fit per state and for All
 # -----------------------------------------------------------------
 # See how many localities per state
 merged[, .(localities = uniqueN(unique_id)), by = .(UF_IBGE, state_name)][order(-localities)]
 
+# Get number of observations per state
+uf_names <- c("11" = "Rondônia", "12" = "Acre", "13" = "Amazonas", "14" = "Roraima",
+              "15" = "Pará", "16" = "Amapá", "17" = "Tocantins", "21" = "Maranhão",
+              "51" = "Mato Grosso")
+
+obs <- merged[, .(observations = .N, localities = uniqueN(unique_id), cases = sum(cases)),
+              by = UF_IBGE]
+obs[, state := uf_names[as.character(UF_IBGE)]]
+obs[, pct_obs := round(100 * observations / sum(observations), 1)]
+setorder(obs, -observations)
+obs[, .(state, UF_IBGE, observations, pct_obs, localities, cases)]
+
 # amazon_states <- c("Rondônia", "Amazônas", "Acre", "Amapá", "Maranhão",
 #                    "Mato Grosso", "Pará", "Roraima", "Tocantins", "All")
-amazon_states <- c("Rondônia")
+#amazon_states <- c("Mato Grosso")
+#amazon_states <- c("Acre", "Amapá")
+amazon_states <- c("Maranhão")
+
 
 for (input_state in amazon_states) {
   state_abrev <- switch(input_state, "Acre" = "AC", "Amapá" = "AP", "Amazônas" = "AM",
@@ -142,7 +176,9 @@ for (input_state in amazon_states) {
   is_all <- state_abrev == "All"
   cat("\n==========", input_state, "==========\n")
   
-  d <- if (is_all) copy(merged) else merged[state_name == input_state]
+  keep <- c("unique_id", "year", "month", "cases", fixed_vars, climate_vars)
+  d <- if (is_all) merged[, ..keep] else merged[state_name == input_state, ..keep]
+  gc()
   
   # rows with all covariates available (drops the first lagged months)
   need <- c(fixed_vars, climate_vars)
@@ -153,6 +189,9 @@ for (input_state in amazon_states) {
   dropped  <- setdiff(fixed_vars, use_vars)
   if (length(dropped)) cat("Dropped (no variation):", paste(dropped, collapse = ", "), "\n")
   d[, (paste0("z_", use_vars)) := lapply(.SD, function(x) as.numeric(scale(x))), .SDcols = use_vars]
+  
+  # Drop fixed since scaled versions used
+  d[, (use_vars) := NULL]
   
   # spatial graph: symmetric k-nearest neighbours among this subset's localities
   ids <- sort(unique(d$unique_id))
@@ -191,12 +230,13 @@ for (input_state in amazon_states) {
   # fit (lean settings for large data; WAIC/DIC only for the per-state models)
   res <- inla(form, family = "zeroinflatednbinomial0", data = d,
               inla.mode = "compact",
+              control.mode = if (is_all) list(theta = unname(theta_start), restart = TRUE) else list(),
               control.compute = list(dic = !is_all, waic = !is_all, cpo = FALSE,
                                      config = FALSE, return.marginals.predictor = FALSE),
               control.predictor = list(compute = FALSE),
               control.inla = list(strategy = if (is_all) "gaussian" else "simplified.laplace",
                                   int.strategy = "eb", tolerance = 1e-3),
-              num.threads = "6:1", verbose = TRUE, safe = TRUE)
+              num.threads = "1:6", verbose = TRUE, safe = TRUE)
   
   # results: incidence rate ratios for fixed effects
   sf_ <- res$summary.fixed
