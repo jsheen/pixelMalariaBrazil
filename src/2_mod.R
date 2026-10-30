@@ -8,20 +8,36 @@ library(sf)
 library(spdep)
 library(INLA)
 
+# States to run (names must match state_name below, e.g. "Amazônas" with accent)
+# amazon_states <- c("Rondônia", "Amazônas", "Acre", "Amapá", 
+#                    "Maranhão", "Mato Grosso", "Pará", "Roraima", 
+#                    "All")
+# Don't put "Tocantins" because there are only two localities so there is not enough information.
+# amazon_states <- c("Maranhão")
+amazon_states <- c("Rondônia", "Acre", "Amapá", "Mato Grosso")
+
 # -----------------------------------------------------------------
 # 1. Data
 # -----------------------------------------------------------------
-# 15,993 instead of 16,002 because ther were 9 localities that had no ERA5-Land climate data
+# 15,993 instead of 16,002 localities: 9 had no ERA5-Land climate data
 merged <- fread('~/pixelMalariaBrazil_secrets/merged.csv')
 merged[, unique_id := as.character(unique_id)]
 setorder(merged, unique_id, year, month)
+
+# Check the distribution
+# cols <- c("settlement_cases_perc_lag1", "indigenous_cases_perc_lag1", "garimpo_cases_perc_lag1",
+#           "rural_cases_perc_lag1", "urban_cases_perc_lag1")
+# merged[, n_nonzero := rowSums(.SD > 0, na.rm = TRUE), .SDcols = cols]
+# merged[, any_na := rowSums(is.na(.SD)) > 0, .SDcols = cols]
+# merged[any_na == FALSE, .N, by = n_nonzero][order(n_nonzero)][, pct := round(100 * N / sum(N), 2)][]
+# merged[, sum(any_na)]   # rows with missing values (e.g. first month of each locality)
+# # Good check that each locality has only one type of case
 
 locs <- st_read("~/pixelMalariaBrazil/shapefile/locs_sf", quiet = TRUE)
 locs$unique_id <- as.character(locs$unique_id)
 
 # Drop localities with coordinate errors (from locality_coordinate_check.R)
-drop_ids <- fread('~/pixelMalariaBrazil_secrets/dropped_localities_coords.csv')$unique_id
-drop_ids <- as.character(drop_ids)
+drop_ids <- as.character(fread('~/pixelMalariaBrazil_secrets/dropped_localities_coords.csv')$unique_id)
 cat("Dropping", sum(unique(merged$unique_id) %in% drop_ids), "localities with coordinate errors (",
     round(100 * merged[unique_id %in% drop_ids, sum(cases)] / merged[, sum(cases)], 2),
     "% of cases )\n")
@@ -34,7 +50,7 @@ out_dir <- '~/pixelMalariaBrazil/results/locality_models/'
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 
 # -----------------------------------------------------------------
-# 2. Derived variables not yet in merged
+# 2. Derived variables and exclusions
 # -----------------------------------------------------------------
 # year-over-year change in forest edge (edge is annual), lagged one month
 if (!"edge_change_lag1" %in% names(merged)) {
@@ -42,34 +58,22 @@ if (!"edge_change_lag1" %in% names(merged)) {
   merged[, edge_change_lag1 := shift(edge_change, 1), by = unique_id]
 }
 
-# Also get rid of UF_IBGE == 23
-merged[UF_IBGE == 23, .(localities = uniqueN(unique_id), cases = sum(cases))]
+# Ceará is not part of the Legal Amazon
 merged <- merged[UF_IBGE != 23]
 
-# state names (UF_IBGE may be numeric codes or abbreviations)
 uf_code <- c("11" = "Rondônia", "12" = "Acre", "13" = "Amazônas", "14" = "Roraima",
              "15" = "Pará", "16" = "Amapá", "17" = "Tocantins", "21" = "Maranhão",
              "51" = "Mato Grosso")
-uf_abbr <- c(RO = "Rondônia", AC = "Acre", AM = "Amazônas", RR = "Roraima", PA = "Pará",
-             AP = "Amapá", TO = "Tocantins", MA = "Maranhão", MT = "Mato Grosso")
-merged[, state_name := fcoalesce(uf_code[as.character(UF_IBGE)], uf_abbr[as.character(UF_IBGE)])]
+merged[, state_name := uf_code[as.character(UF_IBGE)]]
 if (anyNA(merged$state_name)) stop("Unrecognized UF_IBGE values: ",
                                    paste(unique(merged[is.na(state_name), UF_IBGE]), collapse = ", "))
 
+# observations per state
+print(merged[, .(observations = .N, localities = uniqueN(unique_id), cases = sum(cases)),
+             by = state_name][order(-observations)])
+
 # -----------------------------------------------------------------
 # 3. Model inputs
-#    Municipality variable              -> locality variable
-#    df_perc_area_primary_prev          -> primary_prop_lag1
-#    df_perc_area_secondary_prev        -> secondary_prop_lag1
-#    deforestation_change_12mo_..._prim -> deforestation_change_12mo_period_primary
-#    forested_area_perc                 -> forest_area_prop
-#    population                         -> population
-#    imp_local                          -> imp_share_lag1
-#    cons_area_perc                     -> protected_prop
-#    *_cases_perc                       -> *_cases_perc_lag1 (lagged: built from the outcome)
-#    Unpaved / Paved                    -> unpaved_km / paved_km
-#    edge_change_lag1_perc              -> edge_change_lag1
-#    area                               -> dropped (all buffers are 153.9 km²)
 # -----------------------------------------------------------------
 fixed_vars <- c("primary_prop_lag1", "secondary_prop_lag1",
                 "deforestation_change_12mo_period_primary",
@@ -77,14 +81,17 @@ fixed_vars <- c("primary_prop_lag1", "secondary_prop_lag1",
                 "garimpo_cases_perc_lag1", "settlement_cases_perc_lag1",
                 "rural_cases_perc_lag1", "indigenous_cases_perc_lag1",
                 "unpaved_km", "paved_km", "edge_change_lag1")
+# variables to leave out (empty = full model)
+exclude_vars <- c("imp_share_lag1", "garimpo_cases_perc_lag1", "settlement_cases_perc_lag1",
+                  "rural_cases_perc_lag1", "indigenous_cases_perc_lag1")
+run_label <- "nocasemix"    # added to output file names; use "" for the full model
 climate_vars <- c("temp_c_monthly_max_lag1", "precip_mm_monthly_total_lag1", "ONI_lag1")
 
 missing_cols <- setdiff(c(fixed_vars, climate_vars), names(merged))
 if (length(missing_cols)) stop("Missing columns in merged: ", paste(missing_cols, collapse = ", "))
 
-# Try to make neighbor graph sparse
-k_nn   <- 6    # neighbours per locality in the spatial graph
-n_bins <- 26   # temperature / precipitation bins
+k_nn       <- 6    # neighbours per locality in the spatial graph
+n_bins     <- 26   # temperature / precipitation bins
 n_bins_ONI <- 51
 
 # seasonal control (same state-specific curves as the municipality model)
@@ -126,49 +133,30 @@ equal_bins <- function(x, n) {
 }
 
 # -----------------------------------------------------------------
-# Starting values for the All model from the Rondônia fit
+# 4. Starting values for the All model (from the Rondônia fit)
 # -----------------------------------------------------------------
 to_internal <- function(term, x) {
-  if (grepl("^size", term))             return(log(x))                     # NB size
-  if (grepl("zero-probability", term))  return(qlogis(x))                  # zero-inflation prob
-  if (grepl("^Precision", term))        return(log(x))                     # precisions
-  if (grepl("^Rho", term))              return(log((1 + x) / (1 - x)))     # AR1 correlation
-  if (grepl("^Phi", term))              return(qlogis(x))                  # BYM2 mixing
+  if (grepl("^size", term))            return(log(x))                                    # NB size
+  if (grepl("zero-probability", term)) return(qlogis(x))                                 # zero-inflation prob
+  if (grepl("^Precision", term))       return(log(x))                                    # precisions
+  if (grepl("^Rho", term)) { x <- pmin(pmax(x, -0.999), 0.999); return(log((1 + x) / (1 - x))) }  # AR1
+  if (grepl("^Phi", term)) { x <- pmin(pmax(x,  0.001), 0.999); return(qlogis(x)) }               # BYM2
   stop("Don't know how to convert hyperparameter: ", term)
 }
 
-hp_file <- paste0(out_dir, "RO_locality_hyperpar.csv")
-hp <- fread(hp_file)
-val_col <- if ("mode" %in% names(hp)) "mode" else "0.5quant"   # posterior mode if saved
-theta_start <- mapply(to_internal, hp$term, hp[[val_col]])
-names(theta_start) <- hp$term
-print(round(theta_start, 3))
+theta_start <- NULL
+if ("All" %in% amazon_states) {
+  hp <- fread(paste0(out_dir, "RO_locality_hyperpar.csv"))
+  hp <- hp[term != "Precision for loc_year_idx"]          # term no longer in the model
+  val_col <- if ("mode" %in% names(hp)) "mode" else "0.5quant"
+  theta_start <- mapply(to_internal, hp$term, hp[[val_col]])
+  names(theta_start) <- hp$term
+  print(round(theta_start, 3))                            # should be 10 hyperparameters
+}
 
 # -----------------------------------------------------------------
-# 4. Fit per state and for All
+# 5. Fit per state and for All
 # -----------------------------------------------------------------
-# See how many localities per state
-merged[, .(localities = uniqueN(unique_id)), by = .(UF_IBGE, state_name)][order(-localities)]
-
-# Get number of observations per state
-uf_names <- c("11" = "Rondônia", "12" = "Acre", "13" = "Amazonas", "14" = "Roraima",
-              "15" = "Pará", "16" = "Amapá", "17" = "Tocantins", "21" = "Maranhão",
-              "51" = "Mato Grosso")
-
-obs <- merged[, .(observations = .N, localities = uniqueN(unique_id), cases = sum(cases)),
-              by = UF_IBGE]
-obs[, state := uf_names[as.character(UF_IBGE)]]
-obs[, pct_obs := round(100 * observations / sum(observations), 1)]
-setorder(obs, -observations)
-obs[, .(state, UF_IBGE, observations, pct_obs, localities, cases)]
-
-# amazon_states <- c("Rondônia", "Amazônas", "Acre", "Amapá", "Maranhão",
-#                    "Mato Grosso", "Pará", "Roraima", "Tocantins", "All")
-#amazon_states <- c("Mato Grosso")
-#amazon_states <- c("Acre", "Amapá")
-amazon_states <- c("Maranhão")
-
-
 for (input_state in amazon_states) {
   state_abrev <- switch(input_state, "Acre" = "AC", "Amapá" = "AP", "Amazônas" = "AM",
                         "Maranhão" = "MA", "Mato Grosso" = "MT", "Pará" = "PA",
@@ -176,61 +164,87 @@ for (input_state in amazon_states) {
   is_all <- state_abrev == "All"
   cat("\n==========", input_state, "==========\n")
   
+  # --- data for this state (only the columns the model needs) ---
   keep <- c("unique_id", "year", "month", "cases", fixed_vars, climate_vars)
   d <- if (is_all) merged[, ..keep] else merged[state_name == input_state, ..keep]
+  d <- d[complete.cases(d[, c(fixed_vars, climate_vars), with = FALSE])]   # drops first lagged months
   gc()
   
-  # rows with all covariates available (drops the first lagged months)
-  need <- c(fixed_vars, climate_vars)
-  d <- d[complete.cases(d[, ..need])]
-  
-  # covariates with variation in this subset (e.g. no garimpo cases in some states)
+  # --- standardize fixed covariates (z_ = per 1 SD within this state) ---
   use_vars <- fixed_vars[vapply(fixed_vars, function(v) sd(d[[v]]) > 0, logical(1))]
   dropped  <- setdiff(fixed_vars, use_vars)
+  use_vars <- setdiff(use_vars, exclude_vars)
+  dropped  <- union(dropped, exclude_vars)
   if (length(dropped)) cat("Dropped (no variation):", paste(dropped, collapse = ", "), "\n")
   d[, (paste0("z_", use_vars)) := lapply(.SD, function(x) as.numeric(scale(x))), .SDcols = use_vars]
-  
-  # Drop fixed since scaled versions used
   d[, (use_vars) := NULL]
   
-  # spatial graph: symmetric k-nearest neighbours among this subset's localities
+  # --- spatial graph: symmetric k-nearest neighbours ---
   ids <- sort(unique(d$unique_id))
   pts <- locs_m[match(ids, locs_m$unique_id), ]
-  nb  <- make.sym.nb(knn2nb(knearneigh(st_coordinates(pts), k = k_nn)))
+  k_use <- min(k_nn, length(ids) - 1)
+  nb  <- make.sym.nb(knn2nb(knearneigh(st_coordinates(pts), k = k_use)))
   graph_file <- file.path(tempdir(), paste0("loc_", state_abrev, ".graph"))
   nb2INLA(graph_file, nb)
   
-  d[, loc_idx      := match(unique_id, ids)]
-  d[, loc_year_idx := .GRP, by = .(loc_idx, year)]
+  # --- indices and seasonal control ---
+  d[, loc_idx := match(unique_id, ids)]
   d[, month_control_cosine := cosine_formula(month, input_state)]
   
-  # binned climate effects
+  # --- binned climate effects ---
   tb <- equal_bins(d$temp_c_monthly_max_lag1,      n_bins);     d[, tmax_grouped := tb$grouped]; tmax_grid <- tb$grid
   pb <- equal_bins(d$precip_mm_monthly_total_lag1, n_bins);     d[, ptot_grouped := pb$grouped]; ptot_grid <- pb$grid
   ob <- equal_bins(d$ONI_lag1,                     n_bins_ONI); d[, ONI_grouped  := ob$grouped]; ONI_grid  <- ob$grid
   
-  # formula
-  fixed_terms <- paste0("z_", use_vars)
-  if (all(c("primary_prop_lag1", "forest_area_prop") %in% use_vars))
-    fixed_terms <- c(fixed_terms, "z_primary_prop_lag1:z_forest_area_prop")
+  # -----------------------------------------------------------------
+  # Model equation
+  # -----------------------------------------------------------------
+  form_full <- cases ~ 1 +
+    # deforestation and landscape
+    z_primary_prop_lag1 +
+    z_secondary_prop_lag1 +
+    z_deforestation_change_12mo_period_primary +
+    z_forest_area_prop +
+    z_primary_prop_lag1:z_forest_area_prop +
+    z_edge_change_lag1 +
+    z_protected_prop +
+    # population and access
+    z_population +
+    z_unpaved_km +
+    z_paved_km +
+    # case mix (previous month)
+    z_imp_share_lag1 +
+    z_garimpo_cases_perc_lag1 +
+    z_settlement_cases_perc_lag1 +
+    z_rural_cases_perc_lag1 +
+    z_indigenous_cases_perc_lag1 +
+    # seasonality and year
+    month_control_cosine +
+    factor(year) +
+    # climate (previous month), nonlinear via binned AR1
+    f(tmax_grouped, model = "ar1", values = tmax_grid, hyper = pc_ar1_prior) +
+    f(ptot_grouped, model = "ar1", values = ptot_grid, hyper = pc_ar1_prior) +
+    f(ONI_grouped,  model = "ar1", values = ONI_grid,  hyper = pc_ar1_prior) +
+    # spatial random effect (structured + unstructured)
+    f(loc_idx, model = "bym2", graph = graph_file, scale.model = TRUE,
+      adjust.for.con.comp = TRUE, hyper = bym2_prior)
   
-  random_terms <- c(
-    'f(tmax_grouped, model = "ar1", values = tmax_grid, hyper = pc_ar1_prior)',
-    'f(ptot_grouped, model = "ar1", values = ptot_grid, hyper = pc_ar1_prior)',
-    'f(ONI_grouped,  model = "ar1", values = ONI_grid,  hyper = pc_ar1_prior)',
-    paste0('f(loc_idx, model = "bym2", graph = "', graph_file,
-           '", scale.model = TRUE, adjust.for.con.comp = TRUE, hyper = bym2_prior)'),
-    'f(loc_year_idx, model = "iid", hyper = pc_prec_prior)'
-  )
+  # remove covariates with no variation in this state (and the interaction if needed)
+  drop_terms <- paste0("z_", dropped)
+  if (any(c("primary_prop_lag1", "forest_area_prop") %in% dropped))
+    drop_terms <- c(drop_terms, "z_primary_prop_lag1:z_forest_area_prop")
+  form <- if (length(drop_terms)) {
+    update(form_full, as.formula(paste(". ~ . -", paste(drop_terms, collapse = " - "))))
+  } else form_full
+  print(form)
   
-  form <- as.formula(paste("cases ~ 1 +",
-                           paste(c(fixed_terms, "month_control_cosine", "factor(year)", random_terms),
-                                 collapse = " + ")))
-  
-  # fit (lean settings for large data; WAIC/DIC only for the per-state models)
+  # -----------------------------------------------------------------
+  # Fit
+  # -----------------------------------------------------------------
   res <- inla(form, family = "zeroinflatednbinomial0", data = d,
               inla.mode = "compact",
-              control.mode = if (is_all) list(theta = unname(theta_start), restart = TRUE) else list(),
+              control.mode = if (is_all && !is.null(theta_start))
+                list(theta = unname(theta_start), restart = TRUE) else list(),
               control.compute = list(dic = !is_all, waic = !is_all, cpo = FALSE,
                                      config = FALSE, return.marginals.predictor = FALSE),
               control.predictor = list(compute = FALSE),
@@ -238,7 +252,9 @@ for (input_state in amazon_states) {
                                   int.strategy = "eb", tolerance = 1e-3),
               num.threads = "1:6", verbose = TRUE, safe = TRUE)
   
-  # results: incidence rate ratios for fixed effects
+  # -----------------------------------------------------------------
+  # Results: incidence rate ratios for fixed effects
+  # -----------------------------------------------------------------
   sf_ <- res$summary.fixed
   irr <- data.table(term = rownames(sf_),
                     IRR = exp(sf_$mean), IRR_lower = exp(sf_$`0.025quant`),
@@ -247,9 +263,9 @@ for (input_state in amazon_states) {
   fwrite(irr, file = paste0(out_dir, state_abrev, "_locality.csv"))
   fwrite(data.table(term = rownames(res$summary.hyperpar), res$summary.hyperpar),
          file = paste0(out_dir, state_abrev, "_locality_hyperpar.csv"))
+  saveRDS(res$mode$theta, paste0(out_dir, state_abrev, "_theta_mode.rds"))
   if (is_all) save(res, file = paste0(out_dir, "All_locality.RData"))
   
   cat("Rows:", nrow(d), " Localities:", length(ids), "\n")
   print(irr[!grepl("^factor\\(year\\)", term)])
 }
-
