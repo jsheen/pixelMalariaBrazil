@@ -9,12 +9,13 @@ library(spdep)
 library(INLA)
 
 # States to run (names must match state_name below, e.g. "Amazônas" with accent)
-# amazon_states <- c("Rondônia", "Amazônas", "Acre", "Amapá", 
-#                    "Maranhão", "Mato Grosso", "Pará", "Roraima", 
+# amazon_states <- c("Rondônia", "Acre", "Amapá", "Mato Grosso", "Maranhão"
+#                    "Roraima",
+#                    "Amazônas", "Pará", 
 #                    "All")
 # Don't put "Tocantins" because there are only two localities so there is not enough information.
-amazon_states <- c("Maranhão")
 # amazon_states <- c("Rondônia", "Acre", "Amapá", "Mato Grosso")
+amazon_states <- c("Maranhão")
 
 # -----------------------------------------------------------------
 # 1. Data
