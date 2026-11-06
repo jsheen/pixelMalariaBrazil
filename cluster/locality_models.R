@@ -172,6 +172,16 @@ if ("All" %in% amazon_states) {
   print(round(theta_start, 3))                            # should be 10 hyperparameters
 }
 
+# Optional starting values for any run (internal scale, 10 hyperparameters):
+#   START_FROM=AM   -> use results/locality_models/AM_theta_mode.rds
+#   START_THETA="-4.23,1.73,..."  -> use these values (e.g. copied from a log)
+theta_override <- NULL
+if (nzchar(Sys.getenv("START_FROM")))
+  theta_override <- readRDS(paste0(out_dir, Sys.getenv("START_FROM"), "_theta_mode.rds"))
+if (nzchar(Sys.getenv("START_THETA")))
+  theta_override <- as.numeric(strsplit(Sys.getenv("START_THETA"), ",")[[1]])
+if (!is.null(theta_override)) cat("Starting values:", round(theta_override, 3), "\n")
+
 # -----------------------------------------------------------------
 # 5. Fit per state and for All
 # -----------------------------------------------------------------
@@ -231,11 +241,11 @@ for (input_state in amazon_states) {
     z_unpaved_km +
     z_paved_km +
     # case mix (previous month)
-    z_imp_share_lag1 +
-    z_garimpo_cases_perc_lag1 +
-    z_settlement_cases_perc_lag1 +
-    z_rural_cases_perc_lag1 +
-    z_indigenous_cases_perc_lag1 +
+    #z_imp_share_lag1 +
+    #z_garimpo_cases_perc_lag1 +
+    #z_settlement_cases_perc_lag1 +
+    #z_rural_cases_perc_lag1 +
+    #z_indigenous_cases_perc_lag1 +
     # seasonality and year
     month_control_cosine +
     factor(year) +
@@ -261,7 +271,9 @@ for (input_state in amazon_states) {
   # -----------------------------------------------------------------
   res <- inla(form, family = "zeroinflatednbinomial0", data = d,
               inla.mode = "compact",
-              control.mode = if (is_all && !is.null(theta_start))
+              control.mode = if (!is.null(theta_override))
+                list(theta = unname(theta_override), restart = TRUE)
+                else if (is_all && !is.null(theta_start))
                 list(theta = unname(theta_start), restart = TRUE) else list(),
               control.compute = list(dic = !is_all, waic = !is_all, cpo = FALSE,
                                      config = FALSE, return.marginals.predictor = FALSE),
@@ -282,6 +294,19 @@ for (input_state in amazon_states) {
   fwrite(data.table(term = rownames(res$summary.hyperpar), res$summary.hyperpar),
          file = paste0(out_dir, state_abrev, "_locality_hyperpar.csv"))
   saveRDS(res$mode$theta, paste0(out_dir, state_abrev, "_theta_mode.rds"))
+  # record of the starting values used (only when START_THETA / START_FROM was given)
+  if (!is.null(theta_override)) {
+    th_names <- names(res$mode$theta)
+    if (is.null(th_names)) th_names <- paste0("theta[", seq_along(theta_override) - 1, "]")
+    fwrite(data.table(term = th_names,
+                      start_internal = theta_override,
+                      final_mode_internal = as.numeric(res$mode$theta),
+                      source = if (nzchar(Sys.getenv("START_FROM")))
+                        paste0("START_FROM=", Sys.getenv("START_FROM")) else "START_THETA",
+                      slurm_job = Sys.getenv("SLURM_JOB_ID", NA),
+                      date = format(Sys.time(), "%Y-%m-%d %H:%M")),
+           file = paste0(out_dir, state_abrev, "_start_values.csv"))
+  }
   if (is_all) save(res, file = paste0(out_dir, "All_locality.RData"))
   
   cat("Rows:", nrow(d), " Localities:", length(ids), "\n")
