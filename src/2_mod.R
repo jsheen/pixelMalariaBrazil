@@ -15,8 +15,7 @@ library(INLA)
 #                    "All")
 # Don't put "Tocantins" because there are only two localities so there is not enough information.
 # amazon_states <- c("Rondônia", "Acre", "Amapá", "Mato Grosso")
-amazon_states <- c("Maranhão")
-amazon_states <- c("Roraima", "Amazônas", "Pará", "All")
+amazon_states <- c("Maranhão", "Roraima", "Amazônas", "Pará", "All")
 
 # -----------------------------------------------------------------
 # 1. Data

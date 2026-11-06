@@ -102,6 +102,12 @@ climate_vars <- c("temp_c_monthly_max_lag1", "precip_mm_monthly_total_lag1", "ON
 missing_cols <- setdiff(c(fixed_vars, climate_vars), names(merged))
 if (length(missing_cols)) stop("Missing columns in merged: ", paste(missing_cols, collapse = ", "))
 
+# INLA threads "outer:inner" from the cores SLURM gives the job (6 when run locally)
+n_cpu   <- as.integer(Sys.getenv("SLURM_CPUS_PER_TASK", "6"))
+n_inner <- 2
+inla_threads <- paste0(max(1, n_cpu %/% n_inner), ":", n_inner)
+cat("INLA threads:", inla_threads, "\n")
+
 k_nn       <- 6    # neighbours per locality in the spatial graph
 n_bins     <- 26   # temperature / precipitation bins
 n_bins_ONI <- 51
@@ -262,7 +268,7 @@ for (input_state in amazon_states) {
               control.predictor = list(compute = FALSE),
               control.inla = list(strategy = if (is_all) "gaussian" else "simplified.laplace",
                                   int.strategy = "eb", tolerance = 1e-3),
-              num.threads = "1:6", verbose = TRUE, safe = TRUE)
+              num.threads = inla_threads, verbose = TRUE, safe = TRUE)
   
   # -----------------------------------------------------------------
   # Results: incidence rate ratios for fixed effects
