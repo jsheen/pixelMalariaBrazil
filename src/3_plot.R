@@ -27,10 +27,10 @@ res <- rbindlist(lapply(files, function(f) {
 }))
 cat("States found:", paste(unique(res$state), collapse = ", "), "\n")
 
-# order states alphabetically, with "All states" at the bottom if present
-state_levels <- c(setdiff(sort(unique(res$state)), "All states"),
-                  intersect("All states", unique(res$state)))
-res[, state := factor(state, levels = rev(state_levels))]
+# "All states" first (top of each plot), then states alphabetically
+state_levels <- c(intersect("All states", unique(res$state)),
+                  setdiff(sort(unique(res$state)), "All states"))
+res[, state := factor(state, levels = rev(state_levels))]   # rev: first level is drawn at the top
 
 # -----------------------------------------------------------------
 # 2. Plot helpers
@@ -56,7 +56,7 @@ forest_multi <- function(term_names, labels, title, file_stub) {
   dt <- res[term %in% term_names]
   if (nrow(dt) == 0) { message("No results for these terms"); return(invisible(NULL)) }
   dt[, term_label := factor(labels[match(term, term_names)], levels = rev(labels))]
-  dt[, state := factor(as.character(state), levels = state_levels)]
+  dt[, state := factor(as.character(state), levels = rev(state_levels))]  # All states on top within each term
   pd <- position_dodge(width = 0.7)
   p <- ggplot(dt, aes(x = IRR, y = term_label, colour = state)) +
     geom_vline(xintercept = 1, linetype = "dashed", colour = "grey50") +
@@ -65,6 +65,7 @@ forest_multi <- function(term_names, labels, title, file_stub) {
     scale_x_log10() +
     labs(title = title, x = "Incidence rate ratio per 1 SD (95% CrI, log scale)",
          y = NULL, colour = "State") +
+    guides(colour = guide_legend(reverse = TRUE)) +                         # legend lists All states first
     theme_minimal(base_size = 12) +
     theme(panel.grid.minor = element_blank(), legend.position = "right")
   ggsave(file.path(plot_dir, paste0("forest_", file_stub, ".png")), p, width = 9, height = 6, dpi = 300)
@@ -78,17 +79,14 @@ p_primary   <- forest_one("z_primary_prop_lag1",   "Primary deforestation (previ
 p_secondary <- forest_one("z_secondary_prop_lag1", "Secondary deforestation (previous month)")
 p_edge      <- forest_one("z_edge_change_lag1",    "Forest edge change (year over year, lagged)")
 
-context_terms  <- c("z_protected_prop", "z_garimpo_cases_perc_lag1", "z_settlement_cases_perc_lag1",
-                    "z_rural_cases_perc_lag1", "z_indigenous_cases_perc_lag1")
-context_labels <- c("Protected area share", "Garimpo cases (%)", "Settlement cases (%)",
-                    "Rural cases (%)", "Indigenous cases (%)")
-p_context <- forest_multi(context_terms, context_labels,
-                          "Protected areas and case mix by locality type", "context")
+road_terms  <- c("z_unpaved_km", "z_paved_km")
+road_labels <- c("Unpaved roads (km)", "Paved roads (km)")
+p_roads <- forest_multi(road_terms, road_labels, "Road access", "roads")
 
-print(p_primary); print(p_secondary); print(p_edge); print(p_context)
+print(p_primary); print(p_secondary); print(p_edge); print(p_roads)
 cat("Plots saved to", plot_dir, "\n")
 
-plots <- Filter(Negate(is.null), list(p_primary, p_secondary, p_edge, p_context))
+plots <- Filter(Negate(is.null), list(p_primary, p_secondary, p_edge, p_roads))
 
 page <- wrap_plots(plots, ncol = 2) +
   plot_annotation(title = "Locality-level malaria models by state",

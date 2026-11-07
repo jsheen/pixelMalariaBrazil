@@ -182,6 +182,10 @@ if (nzchar(Sys.getenv("START_THETA")))
   theta_override <- as.numeric(strsplit(Sys.getenv("START_THETA"), ",")[[1]])
 if (!is.null(theta_override)) cat("Starting values:", round(theta_override, 3), "\n")
 
+# Optimiser tolerance: TOLERANCE=0.005 (INLA default) at submission; otherwise 1e-3
+inla_tol <- as.numeric(Sys.getenv("TOLERANCE", "1e-3"))
+cat("INLA tolerance:", inla_tol, "\n")
+
 # -----------------------------------------------------------------
 # 5. Fit per state and for All
 # -----------------------------------------------------------------
@@ -279,7 +283,7 @@ for (input_state in amazon_states) {
                                      config = FALSE, return.marginals.predictor = FALSE),
               control.predictor = list(compute = FALSE),
               control.inla = list(strategy = if (is_all) "gaussian" else "simplified.laplace",
-                                  int.strategy = "eb", tolerance = 1e-3),
+                                  int.strategy = "eb", tolerance = inla_tol),
               num.threads = inla_threads, verbose = TRUE, safe = TRUE)
   
   # -----------------------------------------------------------------
@@ -303,6 +307,7 @@ for (input_state in amazon_states) {
                       final_mode_internal = as.numeric(res$mode$theta),
                       source = if (nzchar(Sys.getenv("START_FROM")))
                         paste0("START_FROM=", Sys.getenv("START_FROM")) else "START_THETA",
+                      tolerance = inla_tol,
                       slurm_job = Sys.getenv("SLURM_JOB_ID", NA),
                       date = format(Sys.time(), "%Y-%m-%d %H:%M")),
            file = paste0(out_dir, state_abrev, "_start_values.csv"))
