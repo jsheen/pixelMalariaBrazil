@@ -132,10 +132,17 @@ fwrite(d[, .(unique_id, state_name, year, month, cases, expected, eta, primary_d
 d[, t := year * 12L + month]
 d[, cases_lag1 := fifelse(t - shift(t) == 1L, shift(cases), NA_integer_), by = unique_id]
 
+d[, lag_score := fifelse(is.na(cases_lag1), -1, as.numeric(cases_lag1))]
+# within-month percentile ranks, used by the weighted rank blend below
+d[, pr_lag   := frank(lag_score, ties.method = "average") / .N, by = .(year, month)]
+d[, pr_model := frank(expected,  ties.method = "average") / .N, by = .(year, month)]
+
 rules <- list(
-  "Model: predicted cases"         = d$expected,
-  "Primary deforestation only"     = d$defo_raw,
-  "Cases last month"               = fifelse(is.na(d$cases_lag1), -1, as.numeric(d$cases_lag1))
+  "Model: predicted cases"           = d$expected,
+  "Primary deforestation only"       = d$defo_raw,
+  "Cases last month"                 = d$lag_score,                                   # ties broken at random
+  # combined rules
+  "Last month, ties broken by model" = d$lag_score + d$expected / (max(d$expected) + 1)    # model only orders equal counts
 )
 total_cases <- sum(d$cases)
 set.seed(324)
@@ -160,27 +167,53 @@ print(dcast(curves, share_visited ~ rule, value.var = "share_cases"))
 # (100% effective). So cases prevented = cases in the visited locality-months.
 # This is an upper bound on what a real intervention would achieve.
 # Wasted visits ("regret"): visited locality-months that had zero cases.
-budgets <- c(0.01, 0.02, 0.05, 0.10, 0.20)
+budgets <- c(0.0025, 0.005, 0.01, 0.02, 0.03, 0.05, 0.075, 0.10, 0.15, 0.20, 0.30, 0.50)   # share of localities visited each month
 d[, n_month := .N, by = .(year, month)]
 n_months <- uniqueN(d[, .(year, month)])
+budget_metrics <- function(rule_name, b, visited) {
+  prevented <- sum(as.numeric(d$cases[visited]))
+  data.table(rule                = rule_name,
+             budget              = b,
+             visits_per_month    = round(sum(visited) / n_months),
+             cases_prevented     = prevented,
+             cases_prevented_per_year = round(prevented / (n_months / 12)),
+             share_cases         = prevented / total_cases,
+             cases_per_visit     = prevented / sum(visited),
+             wasted_visits       = sum(visited & d$cases == 0),
+             wasted_visits_per_year = round(sum(visited & d$cases == 0) / (n_months / 12)),
+             share_visits_wasted = sum(visited & d$cases == 0) / sum(visited))
+}
 monthly <- rbindlist(lapply(names(rules), function(r) {
   d[, score_tmp := rules[[r]]]
   d[, rank_tmp := frank(-score_tmp, ties.method = "random"), by = .(year, month)]
-  rbindlist(lapply(budgets, function(b) {
-    visited <- d$rank_tmp <= ceiling(b * d$n_month)
-    prevented <- sum(as.numeric(d$cases[visited]))
-    data.table(rule                = r,
-               budget              = b,
-               visits_per_month    = round(sum(visited) / n_months),
-               cases_prevented     = prevented,
-               cases_prevented_per_year = round(prevented / (n_months / 12)),
-               share_cases         = prevented / total_cases,
-               cases_per_visit     = prevented / sum(visited),
-               wasted_visits       = sum(visited & d$cases == 0),
-               wasted_visits_per_year = round(sum(visited & d$cases == 0) / (n_months / 12)),
-               share_visits_wasted = sum(visited & d$cases == 0) / sum(visited))
-  }))
+  rbindlist(lapply(budgets, function(b) budget_metrics(r, b, d$rank_tmp <= ceiling(b * d$n_month))))
 }))
+
+# combined: split budget. Half the visits go to the top localities by last month's cases,
+# the other half to the highest model predictions among the localities not yet chosen.
+d[, rank_lag := frank(-lag_score, ties.method = "random"), by = .(year, month)]
+monthly <- rbind(monthly, rbindlist(lapply(budgets, function(b) {
+  d[, k_total := ceiling(b * n_month)]
+  d[, k_lag   := ceiling(k_total / 2)]
+  d[, first_half := rank_lag <= k_lag]
+  d[, rank_rest := frank(-fifelse(first_half, -Inf, expected), ties.method = "random"), by = .(year, month)]
+  budget_metrics("Split budget: half last month, half model", b,
+                 d$first_half | d$rank_rest <= (d$k_total - d$k_lag))
+})))
+d[, c("rank_lag", "k_total", "k_lag", "first_half", "rank_rest") := NULL]
+
+# combined: weighted rank blend, sweeping the weight w on last month's cases
+#   score = w * (percentile rank of last month's cases) + (1 - w) * (percentile rank of model prediction)
+#   w = 1 is last month only (ties at random), w = 0 is the model only
+blend_weights <- seq(0, 1, by = 0.1)
+sweep <- rbindlist(lapply(blend_weights, function(w) {
+  d[, score_tmp := w * pr_lag + (1 - w) * pr_model]
+  d[, rank_tmp := frank(-score_tmp, ties.method = "random"), by = .(year, month)]
+  rbindlist(lapply(budgets, function(b)
+    budget_metrics(sprintf("Rank blend (w = %.1f)", w), b, d$rank_tmp <= ceiling(b * d$n_month))))[, blend_weight := w]
+}))
+monthly[, blend_weight := NA_real_]
+monthly <- rbind(monthly, sweep)
 d[, c("score_tmp", "rank_tmp") := NULL]
 monthly <- rbind(monthly,
                  data.table(rule = "Random", budget = budgets,
@@ -193,7 +226,8 @@ monthly <- rbind(monthly,
                                                   n_months * mean(d$cases == 0)),
                             wasted_visits_per_year = round(monthly[rule == names(rules)[1], visits_per_month] *
                                                            12 * mean(d$cases == 0)),
-                            share_visits_wasted = mean(d$cases == 0)))
+                            share_visits_wasted = mean(d$cases == 0),
+                            blend_weight = NA_real_))
 monthly[, `:=`(share_cases = round(share_cases, 4), cases_per_visit = round(cases_per_visit, 2),
                share_visits_wasted = round(share_visits_wasted, 4))]
 fwrite(monthly, paste0(out_dir, "All_capture_monthly.csv"))
