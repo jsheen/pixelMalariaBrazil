@@ -26,12 +26,10 @@ if (!"blend_weight" %in% names(m)) stop("This file is from an older predict_All.
 # -----------------------------------------------------------------
 # 1. Best combination of last month + model, per budget
 # -----------------------------------------------------------------
-# combined rules = tie-break, split budget, and every blend weight that uses the model (w < 1)
-combined <- m[rule %in% c("Last month, ties broken by model", "Split budget: half last month, half model") |
-                (!is.na(blend_weight) & blend_weight < 1)]
-combined[, short := fcase(rule == "Last month, ties broken by model",          "tie-break",
-                          rule == "Split budget: half last month, half model", "split budget",
-                          default = sprintf("blend w=%.1f", blend_weight))]
+# combined rules = split budget, and every blend weight that uses the model (w < 1)
+combined <- m[rule == "Split budget: half last month, half model" | (!is.na(blend_weight) & blend_weight < 1)]
+combined[, short := fifelse(rule == "Split budget: half last month, half model", "split budget",
+                            sprintf("blend w=%.1f", blend_weight))]
 best <- combined[, .SD[which.max(cases_prevented_per_year)], by = budget]
 
 base <- m[rule == "Cases last month", .(budget, base_prevented = cases_prevented_per_year)]
@@ -92,7 +90,7 @@ p_extra <- ggplot(best, aes(budget, extra_per_year)) +
   x_budget +
   scale_y_continuous(labels = scales::comma, expand = expansion(mult = c(0.05, 0.3))) +
   labs(title = "B. Extra cases prevented per year vs 'Cases last month'",
-       subtitle = "Best of tie-break, split budget and blend weights w < 1",
+       subtitle = "Best of split budget and rank-blend weights w < 1 (label = winning rule)",
        x = "Monthly budget (share of localities visited)", y = "Additional cases prevented per year") +
   base_theme
 
@@ -119,8 +117,9 @@ print(page)
 # -----------------------------------------------------------------
 # 3. Heatmap of the blend weight sweep
 # -----------------------------------------------------------------
-sw <- merge(m[!is.na(blend_weight), .(blend_weight, budget, visits_per_month, cases_prevented_per_year)],
-            base, by = "budget")
+sweep_cols <- intersect(c("blend_weight", "budget", "visits_per_month", "cases_prevented_per_year",
+                          "share_visited_cases_last_month"), names(m))
+sw <- merge(m[!is.na(blend_weight), ..sweep_cols], base, by = "budget")
 sw[, pct_vs_last_month := 100 * (cases_prevented_per_year - base_prevented) / base_prevented]
 lab_levels <- sw[order(budget), unique(paste0(budget * 100, "% (~", visits_per_month, "/mo)"))]
 sw[, budget_lab := factor(paste0(budget * 100, "% (~", visits_per_month, "/mo)"), levels = lab_levels)]
@@ -192,9 +191,29 @@ p_sweep_n <- ggplot(sw, aes(factor(blend_weight), budget_lab, fill = extra_per_y
 ggsave(file.path(plot_dir, paste0("blend_weight_sweep_cases_", tag, ".png")), p_sweep_n, width = 14, height = 8, dpi = 300)
 print(p_sweep_n)
 
-# both heatmaps in one PDF: page 1 = percent, page 2 = number of cases
+# share of the selected localities that had at least one case the previous month
+has_lastmonth <- "share_visited_cases_last_month" %in% names(sw)
+if (has_lastmonth) {
+  p_sweep_lm <- ggplot(sw, aes(factor(blend_weight), budget_lab, fill = share_visited_cases_last_month)) +
+    geom_tile(colour = "white") +
+    geom_text(aes(label = sprintf("%.0f%%", 100 * share_visited_cases_last_month)), size = 3) +
+    scale_fill_gradient(low = "white", high = "#e66101", limits = c(0, 1),
+                        labels = scales::percent, name = "Visited with\ncases last\nmonth") +
+    scale_x_discrete(labels = c("0\nmodel\nonly", seq(0.1, 0.9, 0.1), "1\nlast month\nonly")) +
+    labs(title = "Weighted rank blend: share of visited localities that had at least one case the previous month",
+         subtitle = "score = w x rank(last month's cases) + (1 - w) x rank(model prediction)",
+         x = "Weight w on last month's cases", y = "Monthly budget") +
+    theme_minimal(base_size = 12) +
+    theme(panel.grid = element_blank())
+  ggsave(file.path(plot_dir, paste0("blend_weight_sweep_lastmonth_", tag, ".png")), p_sweep_lm,
+         width = 14, height = 8, dpi = 300)
+  print(p_sweep_lm)
+} else message("No share_visited_cases_last_month column: rerun the current predict_All.R for page 3")
+
+# heatmaps in one PDF: page 1 = percent, page 2 = number of cases, page 3 = share with cases last month
 pdf(file.path(plot_dir, paste0("blend_weight_sweep_", tag, ".pdf")), width = 14, height = 8)
 print(p_sweep)
 print(p_sweep_n)
+if (has_lastmonth) print(p_sweep_lm)
 invisible(dev.off())
 cat("Saved to", plot_dir, "\n")

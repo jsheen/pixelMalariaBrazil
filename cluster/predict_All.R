@@ -140,9 +140,7 @@ d[, pr_model := frank(expected,  ties.method = "average") / .N, by = .(year, mon
 rules <- list(
   "Model: predicted cases"           = d$expected,
   "Primary deforestation only"       = d$defo_raw,
-  "Cases last month"                 = d$lag_score,                                   # ties broken at random
-  # combined rules
-  "Last month, ties broken by model" = d$lag_score + d$expected / (max(d$expected) + 1)    # model only orders equal counts
+  "Cases last month"                 = d$lag_score                                    # ties broken at random
 )
 total_cases <- sum(d$cases)
 set.seed(324)
@@ -170,7 +168,12 @@ print(dcast(curves, share_visited ~ rule, value.var = "share_cases"))
 budgets <- c(0.0025, 0.005, 0.01, 0.02, 0.03, 0.05, 0.075, 0.10, 0.15, 0.20, 0.30, 0.50)   # share of localities visited each month
 d[, n_month := .N, by = .(year, month)]
 n_months <- uniqueN(d[, .(year, month)])
-budget_metrics <- function(rule_name, b, visited) {
+monthly_detail <- list()                      # cases prevented in each month, for confidence intervals
+budget_metrics <- function(rule_name, b, visited, w = NA_real_) {
+  monthly_detail[[length(monthly_detail) + 1]] <<-
+    data.table(year = d$year, month = d$month, prev = as.numeric(d$cases) * visited)[
+      , .(prevented = sum(prev)), by = .(year, month)][
+      , `:=`(rule = rule_name, budget = b, blend_weight = w)]
   prevented <- sum(as.numeric(d$cases[visited]))
   data.table(rule                = rule_name,
              budget              = b,
@@ -181,7 +184,9 @@ budget_metrics <- function(rule_name, b, visited) {
              cases_per_visit     = prevented / sum(visited),
              wasted_visits       = sum(visited & d$cases == 0),
              wasted_visits_per_year = round(sum(visited & d$cases == 0) / (n_months / 12)),
-             share_visits_wasted = sum(visited & d$cases == 0) / sum(visited))
+             share_visits_wasted = sum(visited & d$cases == 0) / sum(visited),
+             # share of visited localities that had at least one case the previous month
+             share_visited_cases_last_month = mean(d$lag_score[visited] > 0))
 }
 monthly <- rbindlist(lapply(names(rules), function(r) {
   d[, score_tmp := rules[[r]]]
@@ -210,7 +215,7 @@ sweep <- rbindlist(lapply(blend_weights, function(w) {
   d[, score_tmp := w * pr_lag + (1 - w) * pr_model]
   d[, rank_tmp := frank(-score_tmp, ties.method = "random"), by = .(year, month)]
   rbindlist(lapply(budgets, function(b)
-    budget_metrics(sprintf("Rank blend (w = %.1f)", w), b, d$rank_tmp <= ceiling(b * d$n_month))))[, blend_weight := w]
+    budget_metrics(sprintf("Rank blend (w = %.1f)", w), b, d$rank_tmp <= ceiling(b * d$n_month), w)))[, blend_weight := w]
 }))
 monthly[, blend_weight := NA_real_]
 monthly <- rbind(monthly, sweep)
@@ -227,10 +232,12 @@ monthly <- rbind(monthly,
                             wasted_visits_per_year = round(monthly[rule == names(rules)[1], visits_per_month] *
                                                            12 * mean(d$cases == 0)),
                             share_visits_wasted = mean(d$cases == 0),
+                            share_visited_cases_last_month = mean(d$lag_score > 0),
                             blend_weight = NA_real_))
 monthly[, `:=`(share_cases = round(share_cases, 4), cases_per_visit = round(cases_per_visit, 2),
                share_visits_wasted = round(share_visits_wasted, 4))]
 fwrite(monthly, paste0(out_dir, "All_capture_monthly.csv"))
+fwrite(rbindlist(monthly_detail), paste0(out_dir, "All_capture_by_month.csv"))   # per calendar month, for CIs
 cat("\nTotal cases:", total_cases, " over", n_months, "months\n")
 cat("\n--- Fixed monthly budget: cases prevented per year (assuming visits prevent all cases) ---\n")
 print(dcast(monthly, budget + visits_per_month ~ rule, value.var = "cases_prevented_per_year"))
