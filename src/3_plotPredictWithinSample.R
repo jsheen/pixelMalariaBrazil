@@ -6,7 +6,7 @@ library(data.table)
 library(ggplot2)
 library(patchwork)
 
-out_dir  <- '~/pixelMalariaBrazil/results/locality_models/'
+out_dir  <- '~/pixelMalariaBrazil/results/locality_models_2km'
 plot_dir <- file.path(out_dir, "targeting_plots")
 dir.create(plot_dir, recursive = TRUE, showWarnings = FALSE)
 
@@ -65,7 +65,7 @@ page <- page + plot_annotation(
   subtitle = paste("Each rule visits the same number of localities each month.",
                    "Assumes a visit prevents every case in that locality that month (upper bound)."))
 
-ggsave(file.path(plot_dir, "targeting_monthly_budget.png"), page, width = 16, height = 5.5, dpi = 300)
-ggsave(file.path(plot_dir, "targeting_monthly_budget.pdf"), page, width = 16, height = 5.5)
+ggsave(file.path(plot_dir, "targeting_monthly_budget_2km.png"), page, width = 16, height = 5.5, dpi = 300)
+ggsave(file.path(plot_dir, "targeting_monthly_budget_2km.pdf"), page, width = 16, height = 5.5)
 print(page)
 cat("Saved to", plot_dir, "\n")

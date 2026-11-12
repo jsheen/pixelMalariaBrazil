@@ -16,14 +16,18 @@
 # =================================================================
 library(data.table)
 
-out_dir <- '~/pixelMalariaBrazil/results/locality_models/'
+# Same settings as locality_models.R (defaults = original 7 km run):
+#   DATA_DIR=$HOME/pixelMalariaBrazil_secrets/twokm  OUT_DIR=$HOME/pixelMalariaBrazil/results/locality_models_2km
+data_dir <- Sys.getenv("DATA_DIR", "~/pixelMalariaBrazil_secrets")
+out_dir  <- paste0(sub("/+$", "", Sys.getenv("OUT_DIR", "~/pixelMalariaBrazil/results/locality_models")), "/")
+cat("Data:", file.path(data_dir, "merged.csv"), "\nFit and outputs:", out_dir, "\n")
 load(paste0(out_dir, "All_locality.RData"))          # -> res
 cat("Loaded All fit\n")
 
 # -----------------------------------------------------------------
 # 1. Rebuild the All data (same steps as locality_models.R)
 # -----------------------------------------------------------------
-merged <- fread('~/pixelMalariaBrazil_secrets/merged.csv')
+merged <- fread(file.path(data_dir, "merged.csv"))
 merged[, unique_id := as.character(unique_id)]
 setorder(merged, unique_id, year, month)
 drop_ids <- as.character(fread('~/pixelMalariaBrazil_secrets/dropped_localities_coords.csv')$unique_id)

@@ -32,7 +32,11 @@ cat("Running:", paste(amazon_states, collapse = ", "), "\n")
 # 1. Data
 # -----------------------------------------------------------------
 # 15,993 instead of 16,002 localities: 9 had no ERA5-Land climate data
-merged <- fread('~/pixelMalariaBrazil_secrets/merged.csv')
+# Data and output folders can be set at submission (defaults = original 7 km run):
+#   DATA_DIR=$HOME/pixelMalariaBrazil_secrets/twokm  OUT_DIR=$HOME/pixelMalariaBrazil/results/locality_models_2km
+data_dir <- Sys.getenv("DATA_DIR", "~/pixelMalariaBrazil_secrets")
+cat("Data:", file.path(data_dir, "merged.csv"), "\n")
+merged <- fread(file.path(data_dir, "merged.csv"))
 merged[, unique_id := as.character(unique_id)]
 setorder(merged, unique_id, year, month)
 
@@ -58,8 +62,15 @@ locs   <- locs[!locs$unique_id %in% drop_ids, ]
 
 locs_m <- st_transform(locs[locs$unique_id %in% unique(merged$unique_id), ], 5880)
 
-out_dir <- '~/pixelMalariaBrazil/results/locality_models/'
+base_out_dir <- '~/pixelMalariaBrazil/results/locality_models/'     # original (7 km) results
+out_dir <- paste0(sub("/+$", "", Sys.getenv("OUT_DIR", base_out_dir)), "/")
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+cat("Results will be written to:", out_dir, "\n")
+# find a results file in this run's folder, else in the original 7 km folder
+find_result <- function(fname) {
+  for (dd in unique(c(out_dir, base_out_dir))) if (file.exists(paste0(dd, fname))) return(paste0(dd, fname))
+  NULL
+}
 
 # -----------------------------------------------------------------
 # 2. Derived variables and exclusions
@@ -164,7 +175,9 @@ to_internal <- function(term, x) {
 
 theta_start <- NULL
 if ("All" %in% amazon_states) {
-  hp <- fread(paste0(out_dir, "RO_locality_hyperpar.csv"))
+  ro_file <- find_result("RO_locality_hyperpar.csv")
+  if (is.null(ro_file)) stop("RO_locality_hyperpar.csv not found; use START_FROM instead")
+  hp <- fread(ro_file)
   hp <- hp[term != "Precision for loc_year_idx"]          # term no longer in the model
   val_col <- if ("mode" %in% names(hp)) "mode" else "0.5quant"
   theta_start <- mapply(to_internal, hp$term, hp[[val_col]])
@@ -176,8 +189,12 @@ if ("All" %in% amazon_states) {
 #   START_FROM=AM   -> use results/locality_models/AM_theta_mode.rds
 #   START_THETA="-4.23,1.73,..."  -> use these values (e.g. copied from a log)
 theta_override <- NULL
-if (nzchar(Sys.getenv("START_FROM")))
-  theta_override <- readRDS(paste0(out_dir, Sys.getenv("START_FROM"), "_theta_mode.rds"))
+if (nzchar(Sys.getenv("START_FROM"))) {
+  start_file <- find_result(paste0(Sys.getenv("START_FROM"), "_theta_mode.rds"))
+  if (is.null(start_file)) stop("No ", Sys.getenv("START_FROM"), "_theta_mode.rds in ", out_dir, " or ", base_out_dir)
+  cat("Starting values from:", start_file, "\n")
+  theta_override <- readRDS(start_file)
+}
 if (nzchar(Sys.getenv("START_THETA")))
   theta_override <- as.numeric(strsplit(Sys.getenv("START_THETA"), ",")[[1]])
 if (!is.null(theta_override)) cat("Starting values:", round(theta_override, 3), "\n")
@@ -306,8 +323,9 @@ for (input_state in amazon_states) {
                       start_internal = theta_override,
                       final_mode_internal = as.numeric(res$mode$theta),
                       source = if (nzchar(Sys.getenv("START_FROM")))
-                        paste0("START_FROM=", Sys.getenv("START_FROM")) else "START_THETA",
+                        paste0("START_FROM=", start_file) else "START_THETA",
                       tolerance = inla_tol,
+                      data = file.path(data_dir, "merged.csv"),
                       slurm_job = Sys.getenv("SLURM_JOB_ID", NA),
                       date = format(Sys.time(), "%Y-%m-%d %H:%M")),
            file = paste0(out_dir, state_abrev, "_start_values.csv"))

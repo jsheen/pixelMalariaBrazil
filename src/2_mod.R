@@ -21,7 +21,7 @@ amazon_states <- c("Maranhão", "Roraima", "Amazônas", "Pará", "All")
 # 1. Data
 # -----------------------------------------------------------------
 # 15,993 instead of 16,002 localities: 9 had no ERA5-Land climate data
-merged <- fread('~/pixelMalariaBrazil_secrets/merged.csv')
+merged <- fread('~/pixelMalariaBrazil_secrets/twokm/merged.csv')
 merged[, unique_id := as.character(unique_id)]
 setorder(merged, unique_id, year, month)
 
