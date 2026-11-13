@@ -217,6 +217,12 @@ for (input_state in amazon_states) {
   keep <- c("unique_id", "year", "month", "cases", fixed_vars, climate_vars)
   d <- if (is_all) merged[, ..keep] else merged[state_name == input_state, ..keep]
   d <- d[complete.cases(d[, c(fixed_vars, climate_vars), with = FALSE])]   # drops first lagged months
+  # optional hold-out: fit only on years up to TRAIN_END_YEAR (e.g. 2023), leaving later years for testing
+  train_end <- suppressWarnings(as.integer(Sys.getenv("TRAIN_END_YEAR", NA)))
+  if (!is.na(train_end)) {
+    d <- d[year <= train_end]
+    cat("Hold-out fit: training on years up to", train_end, "(", nrow(d), "rows )\n")
+  }
   gc()
   
   # --- standardize fixed covariates (z_ = per 1 SD within this state) ---
@@ -225,6 +231,9 @@ for (input_state in amazon_states) {
   use_vars <- setdiff(use_vars, exclude_vars)
   dropped  <- union(dropped, exclude_vars)
   if (length(dropped)) cat("Dropped (no variation):", paste(dropped, collapse = ", "), "\n")
+  scale_info <- data.table(var  = use_vars,
+                           mean = vapply(use_vars, function(v) mean(d[[v]]), numeric(1)),
+                           sd   = vapply(use_vars, function(v) sd(d[[v]]),   numeric(1)))
   d[, (paste0("z_", use_vars)) := lapply(.SD, function(x) as.numeric(scale(x))), .SDcols = use_vars]
   d[, (use_vars) := NULL]
   
@@ -331,6 +340,12 @@ for (input_state in amazon_states) {
            file = paste0(out_dir, state_abrev, "_start_values.csv"))
   }
   if (is_all) save(res, file = paste0(out_dir, "All_locality.RData"))
+  # everything needed to rebuild the covariates for new data (e.g. a held-out year)
+  saveRDS(list(state = input_state, train_end = train_end, use_vars = use_vars, dropped = dropped,
+               scale_info = scale_info, ids = ids, tmax_grid = tmax_grid, ptot_grid = ptot_grid,
+               ONI_grid = ONI_grid, fixed_vars = fixed_vars, climate_vars = climate_vars,
+               exclude_vars = exclude_vars),
+          paste0(out_dir, state_abrev, "_prep.rds"))
   
   cat("Rows:", nrow(d), " Localities:", length(ids), "\n")
   print(irr[!grepl("^factor\\(year\\)", term)])
