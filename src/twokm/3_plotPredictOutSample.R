@@ -161,24 +161,26 @@ if (has_lm) {
 
 # -----------------------------------------------------------------
 # 6. Three-panel targeting figure, averaged over test years
-#    (same layout as targeting_monthly_budget_2km.pdf)
+#    (same layout as targeting_monthly_budget_2km.pdf), for all localities
+#    and separately for low- and high-transmission localities
 # -----------------------------------------------------------------
-m[, rule_key := fifelse(is.na(blend_weight), rule, sprintf("blend w=%.1f", blend_weight))]
-avg <- m[, .(prevented = mean(cases_prevented), waste = mean(share_visits_wasted),
-             extra_mean = mean(extra), extra_min = min(extra), extra_max = max(extra),
-             pct_mean = mean(pct)), by = .(rule, rule_key, blend_weight, budget)]
+load_holdout <- function(suffix) {
+  fl <- sapply(test_years, function(y)
+    file.path(res_root, paste0("locality_models_2km_train", y - 1), paste0("holdout_", y),
+              paste0("All_capture_monthly", suffix, ".csv")))
+  ok <- file.exists(fl)
+  if (!any(ok)) return(NULL)
+  mm <- rbindlist(lapply(which(ok), function(i) fread(fl[i])[, test_year := test_years[i]]), fill = TRUE)
+  bb <- mm[rule == "Cases last month", .(test_year, budget, base_prevented = cases_prevented)]
+  mm <- merge(mm, bb, by = c("test_year", "budget"))
+  mm[, extra := cases_prevented - base_prevented]
+  mm[, pct   := 100 * extra / base_prevented]
+  mm[, rule_key := fifelse(is.na(blend_weight), rule, sprintf("blend w=%.1f", blend_weight))]
+  mm[]
+}
 
-# best combination per budget = split budget or blend weight w < 1 with the highest mean over test years
-comb <- avg[rule == "Split budget: half last month, half model" | (!is.na(blend_weight) & blend_weight < 1)]
-comb[, short := fifelse(rule == "Split budget: half last month, half model", "split budget", rule_key)]
-best_c <- comb[, .SD[which.max(prevented)], by = budget]
-
-main <- rbind(avg[rule %in% c("Random", "Primary deforestation only", "Model: predicted cases", "Cases last month"),
-                  .(rule, budget, prevented, waste)],
-              best_c[, .(rule = "Best combination (last month + model)", budget, prevented, waste)])
 rule_levels <- c("Best combination (last month + model)", "Cases last month", "Model: predicted cases",
                  "Primary deforestation only", "Random")
-main[, rule := factor(rule, levels = rule_levels)]
 rule_cols <- c("Best combination (last month + model)" = "#7b3294", "Cases last month" = "#ff7f0e",
                "Model: predicted cases" = "#1f77b4", "Primary deforestation only" = "#2ca02c", "Random" = "grey55")
 rule_lty  <- c("Best combination (last month + model)" = "dashed", "Cases last month" = "solid",
@@ -187,58 +189,198 @@ x_budget <- scale_x_log10(breaks = c(0.0025, 0.01, 0.05, 0.2, 0.5),
                           labels = scales::label_percent(accuracy = 0.01, drop0trailing = TRUE))
 line_theme <- theme_minimal(base_size = 12) + theme(panel.grid.minor = element_blank(), legend.position = "bottom")
 
-total_per_year <- m[rule == "Random", mean(cases_prevented / share_cases)]
-p_A <- ggplot(main, aes(budget, prevented, colour = rule, linetype = rule)) +
-  geom_line(linewidth = 0.9) + geom_point(size = 1.6) +
-  x_budget +
-  scale_y_continuous(labels = scales::comma, limits = c(0, NA),
-                     sec.axis = sec_axis(~ . / total_per_year, labels = scales::percent, name = "Share of all cases")) +
-  scale_colour_manual(values = rule_cols) + scale_linetype_manual(values = rule_lty) +
-  labs(title = "A. Cases prevented per year (mean over test years)", x = "Monthly budget (share of localities visited)",
-       y = "Cases prevented per year", colour = NULL, linetype = NULL) +
-  line_theme
+summarise_holdout <- function(mm) {
+  avg <- mm[, .(prevented = mean(cases_prevented), waste = mean(share_visits_wasted),
+                extra_mean = mean(extra), extra_min = min(extra), extra_max = max(extra),
+                pct_mean = mean(pct), pct_min = min(pct), pct_max = max(pct)),
+            by = .(rule, rule_key, blend_weight, budget)]
+  comb <- avg[rule == "Split budget: half last month, half model" | (!is.na(blend_weight) & blend_weight < 1)]
+  comb[, short := fifelse(rule == "Split budget: half last month, half model", "split budget", rule_key)]
+  list(avg = avg, best = comb[, .SD[which.max(prevented)], by = budget])
+}
 
-p_B <- ggplot(best_c, aes(budget, extra_mean)) +
-  geom_hline(yintercept = 0, colour = "grey50") +
-  geom_col(fill = "#7b3294", width = 0.08) +
-  geom_errorbar(aes(ymin = extra_min, ymax = extra_max), width = 0.04, colour = "grey20") +
-  geom_text(aes(y = pmax(extra_max, 0), label = sprintf("%s\n%+.0f (%+.1f%%)", short, extra_mean, pct_mean)),
-            vjust = -0.3, size = 2.5, lineheight = 0.9) +
-  x_budget +
-  scale_y_continuous(labels = scales::comma, expand = expansion(mult = c(0.05, 0.3))) +
-  labs(title = "B. Extra cases prevented per year vs 'Cases last month'",
-       subtitle = "Best of split budget and blend weights w < 1 (mean over test years); bars = lowest to highest test year",
-       x = "Monthly budget (share of localities visited)", y = "Additional cases prevented per year") +
-  line_theme
+targeting_figure <- function(mm, group_label, file_stub) {
+  sm <- summarise_holdout(mm); avg <- sm$avg; best_c <- sm$best
+  main <- rbind(avg[rule %in% c("Random", "Primary deforestation only", "Model: predicted cases", "Cases last month"),
+                    .(rule, budget, prevented, waste)],
+                best_c[, .(rule = "Best combination (last month + model)", budget, prevented, waste)])
+  main[, rule := factor(rule, levels = rule_levels)]
+  total_per_year <- mm[rule == "Random", mean(cases_prevented / share_cases)]
+  
+  p_A <- ggplot(main, aes(budget, prevented, colour = rule, linetype = rule)) +
+    geom_line(linewidth = 0.9) + geom_point(size = 1.6) + x_budget +
+    scale_y_continuous(labels = scales::comma, limits = c(0, NA),
+                       sec.axis = sec_axis(~ . / total_per_year, labels = scales::percent, name = "Share of the group's cases")) +
+    scale_colour_manual(values = rule_cols) + scale_linetype_manual(values = rule_lty) +
+    labs(title = "A. Cases prevented per year (mean over test years)", x = "Monthly budget (share of the group's localities visited)",
+         y = "Cases prevented per year", colour = NULL, linetype = NULL) + line_theme
+  p_B <- ggplot(best_c, aes(budget, extra_mean)) +
+    geom_hline(yintercept = 0, colour = "grey50") +
+    geom_col(fill = "#7b3294", width = 0.08) +
+    geom_errorbar(aes(ymin = extra_min, ymax = extra_max), width = 0.04, colour = "grey20") +
+    geom_text(aes(y = pmax(extra_max, 0), label = sprintf("%s\n%+.0f (%+.1f%%)", short, extra_mean, pct_mean)),
+              vjust = -0.3, size = 2.5, lineheight = 0.9) + x_budget +
+    scale_y_continuous(labels = scales::comma, expand = expansion(mult = c(0.05, 0.3))) +
+    labs(title = "B. Extra cases prevented per year vs 'Cases last month'",
+         subtitle = "Best of split budget and blend weights w < 1 (mean over test years); bars = lowest to highest test year",
+         x = "Monthly budget (share of the group's localities visited)", y = "Additional cases prevented per year") + line_theme
+  p_C <- ggplot(main, aes(budget, waste, colour = rule, linetype = rule)) +
+    geom_line(linewidth = 0.9) + geom_point(size = 1.6) + x_budget +
+    scale_y_continuous(labels = scales::percent, limits = c(0, 1)) +
+    scale_colour_manual(values = rule_cols) + scale_linetype_manual(values = rule_lty) +
+    labs(title = "C. Wasted visits (no cases that month)", x = "Monthly budget (share of the group's localities visited)",
+         y = "Share of visits wasted", colour = NULL, linetype = NULL) + line_theme
+  pg <- (p_A | p_B | p_C) + plot_layout(guides = "collect") & theme(legend.position = "bottom")
+  pg <- pg + plot_annotation(
+    title = paste0("Targeting ", group_label, ": All-states model, 2 km buffers (out-of-sample, ", yr_txt, ")"),
+    subtitle = paste("Each test year predicted from a model fit only on earlier years; values are means over test years.",
+                     "Each rule visits the same number of localities each month. Assumes a visit prevents every case that month (upper bound)."))
+  ggsave(file.path(plot_dir, paste0("rolling_targeting_monthly_budget_2km", file_stub, ".pdf")), pg, width = 18, height = 6.5)
+  fwrite(best_c[order(budget), .(budget_pct = budget * 100, best_rule = short, mean_prevented = round(prevented),
+                                 extra_mean = round(extra_mean), extra_min = round(extra_min), extra_max = round(extra_max),
+                                 pct_mean = round(pct_mean, 1), pct_min = round(pct_min, 1), pct_max = round(pct_max, 1))],
+         file.path(plot_dir, paste0("rolling_best_combination_by_budget_2km", file_stub, ".csv")))
+  print(pg)
+  invisible(sm)
+}
 
-p_C <- ggplot(main, aes(budget, waste, colour = rule, linetype = rule)) +
-  geom_line(linewidth = 0.9) + geom_point(size = 1.6) +
-  x_budget +
-  scale_y_continuous(labels = scales::percent, limits = c(0, 1)) +
-  scale_colour_manual(values = rule_cols) + scale_linetype_manual(values = rule_lty) +
-  labs(title = "C. Wasted visits (no cases that month)", x = "Monthly budget (share of localities visited)",
-       y = "Share of visits wasted", colour = NULL, linetype = NULL) +
-  line_theme
+m[, rule_key := fifelse(is.na(blend_weight), rule, sprintf("blend w=%.1f", blend_weight))]
+sm_all  <- targeting_figure(m, "localities for visits", "")
+m_low   <- load_holdout("_low")
+m_high  <- load_holdout("_high")
+has_tiers <- !is.null(m_low) && !is.null(m_high)
 
-page3 <- (p_A | p_B | p_C) + plot_layout(guides = "collect") & theme(legend.position = "bottom")
-page3 <- page3 + plot_annotation(
-  title = paste("Targeting localities for visits: All-states model, 2 km buffers (out-of-sample,", yr_txt, ")"),
-  subtitle = paste("Each test year predicted from a model fit only on earlier years; values are means over test years.",
-                   "Each rule visits the same number of localities each month. Assumes a visit prevents every case that month (upper bound)."))
-ggsave(file.path(plot_dir, "rolling_targeting_monthly_budget_2km.png"), page3, width = 18, height = 6.5, dpi = 300)
-ggsave(file.path(plot_dir, "rolling_targeting_monthly_budget_2km.pdf"), page3, width = 18, height = 6.5)
-fwrite(best_c[order(budget), .(budget_pct = budget * 100, best_rule = short, mean_prevented = round(prevented),
-                               extra_mean = round(extra_mean), extra_min = round(extra_min), extra_max = round(extra_max),
-                               pct_mean = round(pct_mean, 1))],
-       file.path(plot_dir, "rolling_best_combination_by_budget_2km.csv"))
-print(page3)
+# -----------------------------------------------------------------
+# 7. Low vs high transmission contrast
+# -----------------------------------------------------------------
+if (has_tiers) {
+  sm_low  <- targeting_figure(m_low,  "low-transmission localities",  "_low")
+  sm_high <- targeting_figure(m_high, "high-transmission localities", "_high")
+  tier_cols <- c("Low transmission" = "#1b9e77", "High transmission" = "#d95f02")
+  
+  # (a) gain of the best combination, low vs high
+  bc <- rbind(sm_low$best[,  .(group = "Low transmission",  budget, pct_mean, pct_min, pct_max, short)],
+              sm_high$best[, .(group = "High transmission", budget, pct_mean, pct_min, pct_max, short)])
+  bc[, group := factor(group, levels = names(tier_cols))]
+  p_gain <- ggplot(bc, aes(budget, pct_mean, colour = group, fill = group)) +
+    geom_hline(yintercept = 0, colour = "grey50") +
+    geom_ribbon(aes(ymin = pct_min, ymax = pct_max), alpha = 0.15, colour = NA) +
+    geom_line(linewidth = 1) + geom_point(size = 2) + x_budget +
+    scale_colour_manual(values = tier_cols) + scale_fill_manual(values = tier_cols) +
+    labs(title = "A. Gain of the best combination over 'Cases last month'",
+         subtitle = "Mean over test years; band = lowest to highest test year",
+         x = "Monthly budget (share of the group's localities visited)", y = "% more cases prevented", colour = NULL, fill = NULL) +
+    line_theme
+  
+  # (b) best weight on last month's cases, low vs high (lower w = more weight on the model)
+  bw <- rbind(sm_low$avg[!is.na(blend_weight)][,  .SD[which.max(prevented)], by = budget][, group := "Low transmission"],
+              sm_high$avg[!is.na(blend_weight)][, .SD[which.max(prevented)], by = budget][, group := "High transmission"])
+  bw[, group := factor(group, levels = names(tier_cols))]
+  p_w <- ggplot(bw, aes(budget, blend_weight, colour = group)) +
+    geom_line(linewidth = 1) + geom_point(size = 2) + x_budget +
+    scale_y_continuous(limits = c(0, 1), breaks = seq(0, 1, 0.2)) +
+    scale_colour_manual(values = tier_cols) +
+    labs(title = "B. Best blend weight on last month's cases",
+         subtitle = "Lower = more weight on the model",
+         x = "Monthly budget (share of the group's localities visited)", y = "Best weight w", colour = NULL) +
+    line_theme
+  
+  # (c) model alone vs last month alone, low vs high
+  ma <- rbind(sm_low$avg[rule == "Model: predicted cases",  .(group = "Low transmission",  budget, pct_mean)],
+              sm_high$avg[rule == "Model: predicted cases", .(group = "High transmission", budget, pct_mean)])
+  ma[, group := factor(group, levels = names(tier_cols))]
+  p_model <- ggplot(ma, aes(budget, pct_mean, colour = group)) +
+    geom_hline(yintercept = 0, colour = "grey50") +
+    geom_line(linewidth = 1) + geom_point(size = 2) + x_budget +
+    scale_colour_manual(values = tier_cols) +
+    labs(title = "C. Model alone vs 'Cases last month'",
+         subtitle = "Mean % difference in cases prevented over test years",
+         x = "Monthly budget (share of the group's localities visited)", y = "% vs 'Cases last month'", colour = NULL) +
+    line_theme
+  
+  contrast <- (p_gain | p_w | p_model) + plot_layout(guides = "collect") & theme(legend.position = "bottom")
+  contrast <- contrast + plot_annotation(
+    title = paste0("Does the model help more in low-transmission localities? (out-of-sample, ", yr_txt, ")"),
+    subtitle = paste("Localities grouped by cases in the 3 years before each test year (high = top 25%).",
+                     "Targeting is done within each group, with the budget as a share of that group's localities."))
+  ggsave(file.path(plot_dir, "rolling_low_vs_high_transmission_2km.pdf"), contrast, width = 18, height = 6.5)
+  fwrite(merge(bc, bw[, .(group, budget, best_w = blend_weight)], by = c("group", "budget")),
+         file.path(plot_dir, "rolling_low_vs_high_transmission_2km.csv"))
+  print(contrast)
+} else message("No low/high transmission results found: rerun the current predict_holdout.R for the tier contrast")
+
+# -----------------------------------------------------------------
+# 8. How low and high transmission were defined in each test year
+# -----------------------------------------------------------------
+tier_files <- sapply(test_years, function(y)
+  file.path(res_root, paste0("locality_models_2km_train", y - 1), paste0("holdout_", y), "transmission_tiers.csv"))
+if (any(file.exists(tier_files))) {
+  tiers <- rbindlist(lapply(which(file.exists(tier_files)), function(i)
+    fread(tier_files[i])[, test_year := test_years[i]]))
+  tiers[, tier := factor(tier, levels = c("Low", "High"))]
+  tier_cols2 <- c("Low" = "#1b9e77", "High" = "#d95f02")
+  
+  ts <- tiers[, .(localities = .N, prior_cases = sum(prior_cases),
+                  min_cases = min(prior_cases), max_cases = max(prior_cases),
+                  median_cases = median(prior_cases)), by = .(test_year, tier)]
+  ts[, share_localities := localities / sum(localities), by = test_year]
+  ts[, share_cases      := prior_cases / sum(prior_cases), by = test_year]
+  cutoff <- ts[tier == "Low", .(test_year, cutoff = max_cases)]   # High = more cases than this
+  fwrite(merge(ts, cutoff, by = "test_year")[order(test_year, tier)],
+         file.path(plot_dir, "rolling_transmission_tiers_2km.csv"))
+  cat("\nTransmission tiers by test year (cases in the 3 previous years):\n")
+  print(ts[order(test_year, tier), .(test_year, tier, localities, share_localities = round(share_localities, 3),
+                                     share_cases = round(share_cases, 3), min_cases, median_cases, max_cases)])
+  
+  yr_window <- function(y) paste0(y, "\n(", y - 3, "-", y - 1, ")")
+  yr_labels <- setNames(yr_window(sort(unique(tiers$test_year))), sort(unique(tiers$test_year)))
+  
+  # A. distribution of prior cases per locality, by tier and test year
+  p_dist <- ggplot(tiers, aes(factor(test_year), prior_cases, fill = tier)) +
+    geom_boxplot(outlier.size = 0.3, outlier.alpha = 0.3, position = position_dodge(width = 0.8), width = 0.7) +
+    geom_point(data = cutoff, aes(factor(test_year), cutoff), inherit.aes = FALSE, shape = 95, size = 12, colour = "black") +
+    scale_y_continuous(trans = scales::pseudo_log_trans(sigma = 1, base = 10),
+                       breaks = c(0, 1, 10, 100, 1000, 10000), labels = scales::comma) +
+    scale_x_discrete(labels = yr_labels) +
+    scale_fill_manual(values = tier_cols2) +
+    labs(title = "A. Cases per locality in the 3 years before each test year",
+         subtitle = "Black dash = cutoff (high transmission = more cases than this)",
+         x = "Test year (window used to classify)", y = "Cases in previous 3 years (log scale)", fill = "Transmission") +
+    line_theme
+  
+  # B. number of localities in each tier
+  p_n <- ggplot(ts, aes(factor(test_year), localities, fill = tier)) +
+    geom_col() +
+    geom_text(aes(label = scales::comma(localities)), position = position_stack(vjust = 0.5), size = 3, colour = "white") +
+    scale_x_discrete(labels = yr_labels) +
+    scale_y_continuous(labels = scales::comma) +
+    scale_fill_manual(values = tier_cols2) +
+    labs(title = "B. Number of localities", x = "Test year", y = "Localities", fill = "Transmission") +
+    line_theme
+  
+  # C. share of the previous 3 years' cases in each tier
+  p_share <- ggplot(ts, aes(factor(test_year), share_cases, fill = tier)) +
+    geom_col() +
+    geom_text(aes(label = scales::percent(share_cases, accuracy = 1)), position = position_stack(vjust = 0.5),
+              size = 3, colour = "white") +
+    scale_x_discrete(labels = yr_labels) +
+    scale_y_continuous(labels = scales::percent) +
+    scale_fill_manual(values = tier_cols2) +
+    labs(title = "C. Share of cases (previous 3 years)", x = "Test year", y = "Share of cases", fill = "Transmission") +
+    line_theme
+  
+  tier_page <- (p_dist | p_n | p_share) + plot_layout(widths = c(2, 1, 1), guides = "collect") &
+    theme(legend.position = "bottom")
+  tier_page <- tier_page + plot_annotation(
+    title = "How low- and high-transmission localities were defined for each test year",
+    subtitle = "High = top 25% of localities by cases in the 3 years before the test year; Low = all others (including localities with no cases)")
+  ggsave(file.path(plot_dir, "rolling_transmission_tiers_2km.pdf"), tier_page, width = 18, height = 6.5)
+  print(tier_page)
+} else message("No transmission_tiers.csv files found: include them when bundling the hold-out results")
 
 # -----------------------------------------------------------------
 # Save
 # -----------------------------------------------------------------
-for (nm in c("p_pct", "p_n", "p_seq", if (has_lm) "p_lm"))
-  ggsave(file.path(plot_dir, paste0("rolling_", sub("p_", "", nm), "_2km.png")), get(nm),
-         width = if (nm == "p_seq") 11 else 14, height = 8, dpi = 300)
 pdf(file.path(plot_dir, "rolling_out_of_sample_2km.pdf"), width = 14, height = 8)
 # page order: % gain, extra cases, share with cases last month, sequential rule
 print(p_pct); print(p_n)
