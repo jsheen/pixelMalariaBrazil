@@ -7,8 +7,15 @@
 #   DATA_DIR  = folder with merged.csv            (same data as the fit)
 #   OUT_DIR   = folder with the hold-out fit      (All_locality.RData, All_prep.rds)
 #   TEST_YEAR = year to predict (default 2024)
+#   MAP_BUDGETS = budgets for which to save which localities were visited
+#                 (comma-separated, default "0.05")
 # Outputs go to OUT_DIR/holdout_<TEST_YEAR>/ with the same file names as
 # predict_All.R, so plot_capture.R can be pointed at that folder.
+# Additional output (new; nothing else changes):
+#   All_visited<suffix>.csv.gz  one row per locality-month x MAP_BUDGETS budget,
+#     with cases, last month's cases, prediction, and a 0/1 column per rule
+#     saying whether that locality was visited that month:
+#     last_month, model, defo, split, w0.0 ... w1.0 (rank blend weight)
 #
 # Notes
 # - Covariates are standardized with the TRAINING means/SDs and binned
@@ -23,6 +30,7 @@ library(data.table)
 data_dir  <- Sys.getenv("DATA_DIR", "~/pixelMalariaBrazil_secrets")
 out_dir   <- paste0(sub("/+$", "", Sys.getenv("OUT_DIR")), "/")
 test_year <- as.integer(Sys.getenv("TEST_YEAR", "2024"))
+map_budgets <- as.numeric(strsplit(Sys.getenv("MAP_BUDGETS", "0.05"), ",")[[1]])
 if (out_dir == "/") stop("Set OUT_DIR to the folder with the hold-out fit")
 hold_dir <- paste0(out_dir, "holdout_", test_year, "/")
 dir.create(hold_dir, recursive = TRUE, showWarnings = FALSE)
@@ -183,7 +191,16 @@ run_targeting <- function(d, suffix = "", label = "all localities") {
   d[, n_month := .N, by = .(year, month)]
   n_months <- uniqueN(d[, .(year, month)])
   monthly_detail <- list()                      # cases prevented in each month, for confidence intervals
+  # which localities each rule visited, for the budgets in MAP_BUDGETS (for maps)
+  rule_key <- c("Model: predicted cases" = "model", "Primary deforestation only" = "defo",
+                "Cases last month" = "last_month", "Split budget: half last month, half model" = "split")
+  visit_flags <- setNames(lapply(map_budgets, function(x) list()), as.character(map_budgets))
   budget_metrics <- function(rule_name, b, visited, w = NA_real_) {
+    if (any(abs(b - map_budgets) < 1e-9)) {
+      bk  <- as.character(map_budgets[which.min(abs(b - map_budgets))])
+      key <- if (!is.na(w)) sprintf("w%.1f", w) else rule_key[[rule_name]]
+      visit_flags[[bk]][[key]] <<- as.integer(visited)
+    }
     monthly_detail[[length(monthly_detail) + 1]] <<-
       data.table(year = d$year, month = d$month, prev = as.numeric(d$cases) * visited)[
         , .(prevented = sum(prev)), by = .(year, month)][
@@ -252,6 +269,11 @@ run_targeting <- function(d, suffix = "", label = "all localities") {
                  share_visits_wasted = round(share_visits_wasted, 4))]
   fwrite(monthly, paste0(hold_dir, "All_capture_monthly", suffix, ".csv"))
   fwrite(rbindlist(monthly_detail), paste0(hold_dir, "All_capture_by_month", suffix, ".csv"))   # per calendar month, for CIs
+  # new: which localities were visited, per rule, at the MAP_BUDGETS budgets
+  vis <- rbindlist(lapply(names(visit_flags), function(bk)
+    cbind(d[, .(unique_id, year, month, cases, cases_lag1, expected)],
+          budget = as.numeric(bk), as.data.table(visit_flags[[bk]]))), use.names = TRUE)
+  fwrite(vis, paste0(hold_dir, "All_visited", suffix, ".csv.gz"))
   cat("\nTotal cases:", total_cases, " over", n_months, "months\n")
   cat("\n--- Fixed monthly budget: cases prevented per year (assuming visits prevent all cases) ---\n")
   print(dcast(monthly, budget + visits_per_month ~ rule, value.var = "cases_prevented_per_year"))

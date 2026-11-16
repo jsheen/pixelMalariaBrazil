@@ -12,6 +12,7 @@
 #   2. heatmap: mean % gain over test years for each blend weight x budget,
 #      with the number of years the blend beat 'Cases last month'
 #   3. heatmap: mean extra cases per year, with a 95% CI from resampling test years
+#   3b. both heatmaps side by side (one page; also saved as a wide PNG/PDF)
 #   4. sequential rule: in each test year, use the blend weight that did best
 #      in the EARLIER test years only (no look-ahead); its gain by year and on average
 #   5. heatmap: share of visited localities that had at least one case the previous month
@@ -110,6 +111,16 @@ p_n <- ggplot(agg, aes(factor(blend_weight), budget_lab, fill = mean_extra)) +
        subtitle = "Mean over test years; [ ] = lowest and highest test year. Box = best weight per budget.",
        x = "Weight w on last month's cases", y = "Monthly budget") +
   heat_theme
+
+# 3b. percent and number-of-cases heatmaps side by side
+p_both <- ((p_pct + labs(title = "A. Mean % vs 'Cases last month'", subtitle = NULL)) |
+             (p_n   + labs(title = "B. Mean extra cases prevented per year vs 'Cases last month'", subtitle = NULL))) +
+  plot_annotation(
+    title = paste("Out-of-sample weighted rank blend, 2 km buffers,", yr_txt),
+    subtitle = paste("Each test year predicted from a model fit only on earlier years.",
+                     "Cell: mean over test years [lowest, highest test year]. Box = best weight per budget."))
+ggsave(file.path(plot_dir, "rolling_blend_pct_and_cases_2km.png"), p_both, width = 24, height = 8, dpi = 300)
+ggsave(file.path(plot_dir, "rolling_blend_pct_and_cases_2km.pdf"), p_both, width = 24, height = 8)
 
 # -----------------------------------------------------------------
 # 4. Sequential rule: weight chosen from earlier test years only
@@ -349,7 +360,8 @@ if (any(file.exists(tier_files))) {
     line_theme
   
   # B. number of localities in each tier
-  p_n <- ggplot(ts, aes(factor(test_year), localities, fill = tier)) +
+  # (named p_nloc so it does not overwrite the extra-cases heatmap p_n)
+  p_nloc <- ggplot(ts, aes(factor(test_year), localities, fill = tier)) +
     geom_col() +
     geom_text(aes(label = scales::comma(localities)), position = position_stack(vjust = 0.5), size = 3, colour = "white") +
     scale_x_discrete(labels = yr_labels) +
@@ -369,7 +381,7 @@ if (any(file.exists(tier_files))) {
     labs(title = "C. Share of cases (previous 3 years)", x = "Test year", y = "Share of cases", fill = "Transmission") +
     line_theme
   
-  tier_page <- (p_dist | p_n | p_share) + plot_layout(widths = c(2, 1, 1), guides = "collect") &
+  tier_page <- (p_dist | p_nloc | p_share) + plot_layout(widths = c(2, 1, 1), guides = "collect") &
     theme(legend.position = "bottom")
   tier_page <- tier_page + plot_annotation(
     title = "How low- and high-transmission localities were defined for each test year",
@@ -381,10 +393,31 @@ if (any(file.exists(tier_files))) {
 # -----------------------------------------------------------------
 # Save
 # -----------------------------------------------------------------
+# page order: % gain, extra cases, both side by side (wider page),
+#             share with cases last month, sequential rule
 pdf(file.path(plot_dir, "rolling_out_of_sample_2km.pdf"), width = 14, height = 8)
-# page order: % gain, extra cases, share with cases last month, sequential rule
-print(p_pct); print(p_n)
+print(p_pct)
+print(p_n)
+invisible(dev.off())
+
+# append the side-by-side page at a wider size, then the remaining pages
+tmp_both <- tempfile(fileext = ".pdf"); tmp_rest <- tempfile(fileext = ".pdf")
+ggsave(tmp_both, p_both, width = 24, height = 8)
+pdf(tmp_rest, width = 14, height = 8)
 if (has_lm) print(p_lm)
 print(p_seq)
 invisible(dev.off())
+if (requireNamespace("qpdf", quietly = TRUE)) {
+  first <- tempfile(fileext = ".pdf")
+  file.copy(file.path(plot_dir, "rolling_out_of_sample_2km.pdf"), first, overwrite = TRUE)
+  qpdf::pdf_combine(c(first, tmp_both, tmp_rest), output = file.path(plot_dir, "rolling_out_of_sample_2km.pdf"))
+} else {
+  # no qpdf: write everything at 14 x 8 (side-by-side page will be cramped)
+  message("Package qpdf not installed: side-by-side page drawn at 14 x 8; see rolling_blend_pct_and_cases_2km.pdf for the wide version")
+  pdf(file.path(plot_dir, "rolling_out_of_sample_2km.pdf"), width = 14, height = 8)
+  print(p_pct); print(p_n); print(p_both)
+  if (has_lm) print(p_lm)
+  print(p_seq)
+  invisible(dev.off())
+}
 cat("Saved to", plot_dir, "\n")

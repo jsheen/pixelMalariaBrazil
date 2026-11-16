@@ -199,6 +199,11 @@ if (nzchar(Sys.getenv("START_THETA")))
   theta_override <- as.numeric(strsplit(Sys.getenv("START_THETA"), ",")[[1]])
 if (!is.null(theta_override)) cat("Starting values:", round(theta_override, 3), "\n")
 
+# CONFIG=1 at submission saves the internal configuration needed for
+# inla.posterior.sample() (used by predict_All_samples.R). Default off, as before.
+inla_config <- Sys.getenv("CONFIG") == "1"
+cat("Save configuration for posterior sampling:", inla_config, "\n")
+
 # Optimiser tolerance: TOLERANCE=0.005 (INLA default) at submission; otherwise 1e-3
 inla_tol <- as.numeric(Sys.getenv("TOLERANCE", "1e-3"))
 cat("INLA tolerance:", inla_tol, "\n")
@@ -306,7 +311,7 @@ for (input_state in amazon_states) {
                 else if (is_all && !is.null(theta_start))
                 list(theta = unname(theta_start), restart = TRUE) else list(),
               control.compute = list(dic = !is_all, waic = !is_all, cpo = FALSE,
-                                     config = FALSE, return.marginals.predictor = FALSE),
+                                     config = inla_config, return.marginals.predictor = FALSE),
               control.predictor = list(compute = FALSE),
               control.inla = list(strategy = if (is_all) "gaussian" else "simplified.laplace",
                                   int.strategy = "eb", tolerance = inla_tol),
