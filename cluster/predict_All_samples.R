@@ -16,6 +16,7 @@
 #   TOP_LOCALITIES     keep locality-level samples for this many localities with
 #                      the most cases (default 20)
 #   LOCALITIES         extra localities to keep, comma-separated unique_ids
+#   N_WORKERS          parallel workers (default = cores given to the job)
 #   ALL_LOCALITY_BANDS=1  also save 95% bands for EVERY locality-month (no samples kept):
 #                      All_pred_bands_localities.csv.gz with unique_id, state_name, year, month,
 #                      cases, exp_mean, exp_lo, exp_median, exp_hi (expected cases) and
@@ -37,6 +38,10 @@ data_dir  <- Sys.getenv("DATA_DIR", "~/pixelMalariaBrazil_secrets")
 out_dir   <- paste0(sub("/+$", "", Sys.getenv("OUT_DIR", "~/pixelMalariaBrazil/results/locality_models")), "/")
 n_samples <- as.integer(Sys.getenv("N_SAMPLES", "200"))
 n_cpu     <- as.integer(Sys.getenv("SLURM_CPUS_PER_TASK", "4"))
+# parallel workers for the per-sample loop and the locality bands (forked; default = all cores)
+n_workers <- as.integer(Sys.getenv("N_WORKERS", n_cpu))
+library(parallel)
+RNGkind("L'Ecuyer-CMRG")                                  # independent random streams per worker
 cat("Data:", file.path(data_dir, "merged.csv"), "\nFit and outputs:", out_dir,
     "\nSamples:", n_samples, "\n")
 load(paste0(out_dir, "All_locality.RData"))          # -> res
@@ -154,15 +159,41 @@ set.seed(324)
 smp <- inla.posterior.sample(n_samples, res, num.threads = n_cpu, add.names = FALSE)
 cat("Done. Aggregating\n")
 
-out <- vector("list", n_samples)
-out_loc <- vector("list", n_samples)
-for (s in seq_len(n_samples)) {
+# check: the samples should reproduce the fit's posterior means and SDs
+# (differences of a few % of an SD are normal with a few hundred samples)
+chk <- rbindlist(lapply(rownames(res$summary.fixed), function(nm) {
+  v <- vapply(smp, function(z) get_part(z$latent[, 1], nm), numeric(1))
+  data.table(term = nm, fit_mean = res$summary.fixed[nm, "mean"], sample_mean = mean(v),
+             fit_sd = res$summary.fixed[nm, "sd"], sample_sd = sd(v))
+}))
+loc_s <- sapply(smp, function(z) get_part(z$latent[, 1], "loc_idx")[seq_along(ids)])
+chk <- rbind(chk, data.table(term = "loc_idx (all localities)",
+                             fit_mean = mean(res$summary.random$loc_idx$mean[seq_along(ids)]), sample_mean = mean(loc_s),
+                             fit_sd = NA_real_, sample_sd = NA_real_))
+chk[, z_diff := round((sample_mean - fit_mean) / fit_sd, 3)]
+loc_cor <- cor(rowMeans(loc_s), res$summary.random$loc_idx$mean[seq_along(ids)]); rm(loc_s)
+cat("\nCheck: posterior samples vs fit summary (z_diff = difference in fit SDs)\n")
+print(chk[, .(term, fit_mean = signif(fit_mean, 4), sample_mean = signif(sample_mean, 4),
+              fit_sd = signif(fit_sd, 3), sample_sd = signif(sample_sd, 3), z_diff)])
+cat("Correlation of sampled vs fitted locality effects:", round(loc_cor, 4), "(should be close to 1)\n")
+if (any(abs(chk$z_diff) > 0.5, na.rm = TRUE) || loc_cor < 0.95)
+  warning("Samples do not match the fit summary: check before using the bands")
+fwrite(chk, paste0(out_dir, "All_pred_samples_check.csv"))
+
+# hyperparameter fallbacks (if a sample lacks them), then free the large fit before forking workers
+hpar <- res$summary.hyperpar
+size_fb <- hpar[grep("^size", rownames(hpar)), "mode"]
+p0_fb   <- hpar[grep("zero-probability", rownames(hpar)), "mode"]
+rm(res); gc()
+
+one_sample <- function(s) {
+  setDTthreads(1)
   lat <- smp[[s]]$latent[, 1]
   hp  <- smp[[s]]$hyperpar
   size <- unname(hp[grep("^size", names(hp))])
   p0   <- unname(hp[grep("zero-probability", names(hp))])
-  if (!length(size)) size <- res$summary.hyperpar[grep("^size", rownames(res$summary.hyperpar)), "mode"]
-  if (!length(p0))   p0   <- res$summary.hyperpar[grep("zero-probability", rownames(res$summary.hyperpar)), "mode"]
+  if (!length(size)) size <- size_fb
+  if (!length(p0))   p0   <- p0_fb
 
   eta <- rep(get_part(lat, "(Intercept)"), n)
   for (nm in cov_terms) eta <- eta + get_part(lat, nm) * X[[nm]]
@@ -186,12 +217,21 @@ for (s in seq_len(n_samples)) {
   }
 
   agg <- rowsum(cbind(expected, y), d$g, reorder = TRUE)
-  out[[s]] <- data.table(sample = s, g = as.integer(rownames(agg)),
-                         expected = agg[, 1], simulated = agg[, 2])
-  out_loc[[s]] <- data.table(sample = s, row = seq_along(sel_rows),
-                             expected = expected[sel_rows], simulated = y[sel_rows])
-  if (s %% 20 == 0) cat("  sample", s, "of", n_samples, "\n")
+  list(agg = data.table(sample = s, g = as.integer(rownames(agg)),
+                        expected = agg[, 1], simulated = agg[, 2]),
+       loc = data.table(sample = s, row = seq_along(sel_rows),
+                        expected = expected[sel_rows], simulated = y[sel_rows]))
 }
+cat("Aggregating", n_samples, "samples on", n_workers, "workers...\n")
+set.seed(324)
+t0 <- Sys.time()
+res_list <- mclapply(seq_len(n_samples), one_sample, mc.cores = n_workers, mc.preschedule = TRUE)
+bad <- vapply(res_list, function(z) inherits(z, "try-error") || is.null(z), logical(1))
+if (any(bad)) stop("Sample(s) failed: ", paste(which(bad), collapse = ", "), "\n", as.character(res_list[[which(bad)[1]]]))
+out     <- lapply(res_list, `[[`, "agg")
+out_loc <- lapply(res_list, `[[`, "loc")
+rm(res_list); gc()
+cat("  done in", round(as.numeric(difftime(Sys.time(), t0, units = "mins")), 1), "min\n")
 
 # -----------------------------------------------------------------
 # 4. Optional: 95% bands for EVERY locality-month (ALL_LOCALITY_BANDS=1)
@@ -204,8 +244,8 @@ if (all_bands) {
   part_mat <- function(tag) sapply(lat_list, get_part, tag = tag)          # length(tag) x samples
   hp_val <- function(pat, fallback) vapply(smp, function(z) {
     v <- z$hyperpar[grep(pat, names(z$hyperpar))]; if (length(v)) unname(v[1]) else fallback }, numeric(1))
-  size_v <- hp_val("^size",           res$summary.hyperpar[grep("^size", rownames(res$summary.hyperpar)), "mode"])
-  p0_v   <- hp_val("zero-probability", res$summary.hyperpar[grep("zero-probability", rownames(res$summary.hyperpar)), "mode"])
+  size_v <- hp_val("^size",           size_fb)
+  p0_v   <- hp_val("zero-probability", p0_fb)
   b_int  <- part_mat("(Intercept)")
   B_cov  <- if (length(cov_terms)) t(sapply(cov_terms, function(nm) part_mat(nm))) else NULL     # terms x samples
   if (!is.null(B_cov) && length(cov_terms) == 1) B_cov <- matrix(B_cov, nrow = 1)
@@ -219,8 +259,8 @@ if (all_bands) {
 
   chunk  <- 50000L
   starts <- seq(1L, n, by = chunk)
-  bands  <- vector("list", length(starts))
-  for (ci in seq_along(starts)) {
+  one_chunk <- function(ci) {
+    setDTthreads(1)
     idx <- starts[ci]:min(n, starts[ci] + chunk - 1L); m <- length(idx)
     eta <- matrix(b_int, m, S, byrow = TRUE)
     if (!is.null(B_cov)) eta <- eta + do.call(cbind, lapply(X, `[`, idx)) %*% B_cov
@@ -236,10 +276,20 @@ if (all_bands) {
     Y    <- matrix(0, m, S)
     if (any(pos)) Y[pos] <- pmax(1, qnbinom(runif(sum(pos), P0[pos], 1), size = Smat[pos], mu = mu[pos]))
     qE <- rq(E, c(0.025, 0.5, 0.975)); qY <- rq(Y, c(0.025, 0.5, 0.975))
-    bands[[ci]] <- data.table(exp_mean = rowMeans(E), exp_lo = qE[, 1], exp_median = qE[, 2], exp_hi = qE[, 3],
-                              sim_lo = qY[, 1], sim_median = qY[, 2], sim_hi = qY[, 3])
-    rm(mu, Smat, P0, E, pos, Y); if (ci %% 10 == 0) { gc(); cat("  rows", max(idx), "of", n, "\n") }
+    out_ci <- data.table(exp_mean = rowMeans(E), exp_lo = qE[, 1], exp_median = qE[, 2], exp_hi = qE[, 3],
+                         sim_lo = qY[, 1], sim_median = qY[, 2], sim_hi = qY[, 3])
+    rm(mu, Smat, P0, E, pos, Y); gc()
+    out_ci
   }
+  # each worker holds a few matrices of chunk x samples; fewer workers if samples are many
+  bw <- max(1L, min(n_workers, floor(48e9 / (10 * chunk * S * 8))))
+  cat("  ", length(starts), "chunks on", bw, "workers\n")
+  set.seed(325)
+  t0 <- Sys.time()
+  bands <- mclapply(seq_along(starts), one_chunk, mc.cores = bw, mc.preschedule = FALSE)
+  bad <- vapply(bands, function(z) inherits(z, "try-error") || is.null(z), logical(1))
+  if (any(bad)) stop("Chunk(s) failed: ", paste(which(bad), collapse = ", "), "\n", as.character(bands[[which(bad)[1]]]))
+  cat("  done in", round(as.numeric(difftime(Sys.time(), t0, units = "mins")), 1), "min\n")
   bands <- cbind(row_keys, rbindlist(bands))
   fwrite(bands, paste0(out_dir, "All_pred_bands_localities.csv.gz"))
   cat("Saved bands for", uniqueN(bands$unique_id), "localities\n")
