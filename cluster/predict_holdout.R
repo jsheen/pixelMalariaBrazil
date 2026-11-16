@@ -16,6 +16,13 @@
 #     with cases, last month's cases, prediction, and a 0/1 column per rule
 #     saying whether that locality was visited that month:
 #     last_month, model, defo, split, w0.0 ... w1.0 (rank blend weight)
+#   All_capture_monthly_nb<suffix>.csv and All_capture_by_month_nb<suffix>.csv:
+#     neighbour-smoothed blend. Last month's cases are smoothed with the
+#     neighbours' cases last month,  smoothed = own + alpha * sum(neighbours),
+#     then blended with the model:  w * rank(smoothed) + (1 - w) * rank(model).
+#     One row per alpha x w x budget (alpha = 0 is the usual blend).
+#   NB_K      = neighbours per locality (symmetric k-nearest, as in the model graph; default 6)
+#   NB_ALPHAS = alphas to try (comma-separated, default "0,0.25,0.5,1,2")
 #
 # Notes
 # - Covariates are standardized with the TRAINING means/SDs and binned
@@ -281,7 +288,70 @@ run_targeting <- function(d, suffix = "", label = "all localities") {
   print(dcast(monthly, budget + visits_per_month ~ rule, value.var = "share_cases"))
   cat("\n--- Fixed monthly budget: share of visits wasted (locality had zero cases that month) ---\n")
   print(dcast(monthly, budget + visits_per_month ~ rule, value.var = "share_visits_wasted"))
+
+  # --- new: neighbour-smoothed blend (separate files; runs after everything above,
+  #     so it does not change any of the results above) ---
+  if ("nb_lag" %in% names(d) && length(nb_alphas)) {
+    nb_rows <- list(); nb_detail <- list()
+    for (a in nb_alphas) {
+      d[, sm_score := lag_score + a * nb_lag]
+      d[, pr_sm := frank(sm_score, ties.method = "average") / .N, by = .(year, month)]
+      for (w in blend_weights) {
+        d[, score_tmp := w * pr_sm + (1 - w) * pr_model]
+        d[, rank_tmp := frank(-score_tmp, ties.method = "random"), by = .(year, month)]
+        for (b in budgets) {
+          visited <- d$rank_tmp <= ceiling(b * d$n_month)
+          prevented <- sum(as.numeric(d$cases[visited]))
+          nb_detail[[length(nb_detail) + 1]] <-
+            data.table(year = d$year, month = d$month, prev = as.numeric(d$cases) * visited)[
+              , .(prevented = sum(prev)), by = .(year, month)][, `:=`(nb_alpha = a, blend_weight = w, budget = b)]
+          nb_rows[[length(nb_rows) + 1]] <- data.table(
+            rule = sprintf("Neighbour blend (alpha = %g, w = %.1f)", a, w), nb_alpha = a, blend_weight = w,
+            budget = b, visits_per_month = round(sum(visited) / n_months),
+            cases_prevented = prevented, cases_prevented_per_year = round(prevented / (n_months / 12)),
+            share_cases = round(prevented / total_cases, 4),
+            wasted_visits = sum(visited & d$cases == 0),
+            share_visits_wasted = round(sum(visited & d$cases == 0) / sum(visited), 4),
+            share_visited_cases_last_month = mean(d$lag_score[visited] > 0),
+            share_visited_nb_cases_last_month = mean(d$nb_lag[visited] > 0))
+        }
+      }
+    }
+    d[, c("sm_score", "pr_sm", "score_tmp", "rank_tmp") := NULL]
+    nb_out <- rbindlist(nb_rows)
+    fwrite(nb_out, paste0(hold_dir, "All_capture_monthly_nb", suffix, ".csv"))
+    fwrite(rbindlist(nb_detail), paste0(hold_dir, "All_capture_by_month_nb", suffix, ".csv"))
+    cat("\n--- Neighbour-smoothed blend: best alpha and w per budget (cases prevented per year) ---\n")
+    print(nb_out[, .SD[which.max(cases_prevented)], by = budget][
+      , .(budget, nb_alpha, blend_weight, cases_prevented_per_year, share_visits_wasted)])
+  }
   invisible(monthly)
+}
+
+# -----------------------------------------------------------------
+# Neighbours' cases last month (known in real time), for the neighbour-smoothed blend.
+# Neighbours = symmetric k-nearest localities, built the same way as the model's graph.
+# -----------------------------------------------------------------
+nb_k      <- as.integer(Sys.getenv("NB_K", "6"))
+nb_alphas <- as.numeric(strsplit(Sys.getenv("NB_ALPHAS", "0,0.25,0.5,1,2"), ",")[[1]])
+if (length(nb_alphas)) {
+  suppressPackageStartupMessages({ library(sf); library(spdep); library(Matrix) })
+  locs_nb <- st_read("~/pixelMalariaBrazil/shapefile/locs_sf", quiet = TRUE)
+  locs_nb$unique_id <- as.character(locs_nb$unique_id)
+  nb_ids <- sort(unique(d$unique_id))
+  miss <- setdiff(nb_ids, locs_nb$unique_id)
+  if (length(miss)) stop(length(miss), " localities not in the shapefile, e.g. ", paste(head(miss), collapse = ", "))
+  pts <- st_transform(locs_nb[match(nb_ids, locs_nb$unique_id), ], 5880)
+  nb  <- make.sym.nb(knn2nb(knearneigh(st_coordinates(pts), k = nb_k)))
+  W   <- sparseMatrix(i = rep(seq_along(nb), lengths(nb)), j = unlist(nb), x = 1,
+                      dims = c(length(nb_ids), length(nb_ids)))
+  d[, nb_pos := match(unique_id, nb_ids)]
+  d[, own0 := fifelse(is.na(cases_lag1), 0, as.numeric(cases_lag1))]
+  d[, nb_lag := { v <- numeric(length(nb_ids)); v[nb_pos] <- own0; as.numeric(W %*% v)[nb_pos] }, by = .(year, month)]
+  d[, c("nb_pos", "own0") := NULL]
+  cat(sprintf("Neighbours: k = %d (symmetric), mean %.1f per locality; alphas: %s\n",
+              nb_k, mean(lengths(nb)), paste(nb_alphas, collapse = ", ")))
+  rm(locs_nb, pts); gc()
 }
 
 # all localities, then each transmission tier separately (budget = share of that tier's localities)

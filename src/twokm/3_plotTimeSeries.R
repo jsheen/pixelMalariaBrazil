@@ -20,7 +20,9 @@ files <- c("7 km" = file.path(res_root, "locality_models",     "All_predictions.
 # posterior samples from the CONFIG=1 refits (missing files are skipped)
 sample_dirs <- c("7 km" = file.path(res_root, "locality_models_config"),
                  "2 km" = file.path(res_root, "locality_models_2km_config"))
-band_type <- "simulated"   # "simulated" = 95% predictive band (counts); "expected" = 95% credible band (mean)
+band_type <- "expected"    # "simulated" = 95% predictive band (counts); "expected" = 95% credible band (mean)
+line_from_samples <- TRUE  # TRUE: predicted line = posterior median of the samples (consistent with the band);
+# FALSE: plug-in prediction from posterior means (can fall outside the band)
 loc_ids   <- NULL          # localities to plot, e.g. c("12345", "67890"). NULL = the 20 with the most cases
 # (with ALL_LOCALITY_BANDS=1 any locality works; otherwise only the sampled ones)
 plot_dir <- file.path(res_root, "compare_7km_2km")
@@ -86,7 +88,8 @@ if (any(has_band)) {
   sm[, val := get(band_type)]
   sm_all <- sm[, .(val = sum(val)), by = .(buffer, sample, year, month)][, state_name := "All states"]
   sm <- rbind(sm[, .(buffer, sample, state_name, year, month, val)], sm_all)
-  band <- sm[, .(lo = quantile(val, 0.025, names = FALSE), hi = quantile(val, 0.975, names = FALSE)),
+  band <- sm[, .(lo = quantile(val, 0.025, names = FALSE), hi = quantile(val, 0.975, names = FALSE),
+                 mid = median(val)),
              by = .(buffer, state_name, year, month)]
   band[, date := as.IDate(sprintf("%d-%02d-01", year, month))]
   band[, series := factor(paste0("Predicted (", buffer, ")"), levels = series_levels)]
@@ -99,6 +102,13 @@ if (any(has_band)) {
   cat("\nShare of months with the observed total inside the 95%", band_type, "band:\n"); print(cov)
   fwrite(cov, file.path(plot_dir, paste0("band_coverage_", band_type, ".csv")))
   if (!all(has_band)) message("No posterior samples for: ", paste(names(samp_files)[!has_band], collapse = ", "))
+  
+  # line for buffers with samples = posterior median of the samples (consistent with the band);
+  # the plug-in prediction exp(mean eta) can sit below the band where locality effects are uncertain
+  if (line_from_samples) {
+    smp_series <- band[, .(state_name, date, series, cases = mid)]
+    ts <- rbind(ts[!series %in% unique(smp_series$series)], smp_series)
+  }
 }
 band_lab <- if (band_type == "simulated") "95% predictive band from posterior samples" else
   "95% credible band (expected cases) from posterior samples"
@@ -120,7 +130,9 @@ p_total <- add_band(ggplot(ts[state_name == "All states"], aes(date, cases, colo
   scale_y_continuous(labels = scales::comma) +
   expand_limits(y = 0) +                      # every panel starts at 0
   labs(title = "All states: observed vs in-sample predicted cases per month",
-       subtitle = paste0("All-states model, lines = predictions from posterior means",
+       subtitle = paste0("All-states model; ",
+                         if (!is.null(band) && line_from_samples) "line with band = posterior median of samples, other lines = plug-in prediction"
+                         else "lines = plug-in predictions from posterior means",
                          if (!is.null(band)) paste0("; shaded = ", band_lab) else ""),
        x = NULL, y = "Cases per month", colour = NULL, linetype = NULL) +
   base_theme
@@ -157,7 +169,7 @@ if (any(file.exists(band_files))) {
   sel <- if (!is.null(loc_ids)) as.character(loc_ids) else
     lq[buffer == buffer[1], .(t = sum(cases)), by = unique_id][order(-t)][seq_len(min(20, .N)), unique_id]
   lq <- lq[unique_id %in% sel, .(buffer, unique_id, state_name, year, month, cases,
-                                 lo = get(paste0(pre, "_lo")), hi = get(paste0(pre, "_hi")), mid = exp_mean)]
+                                 lo = get(paste0(pre, "_lo")), hi = get(paste0(pre, "_hi")), mid = exp_median)]
 } else if (any(file.exists(loc_files))) {
   # samples kept for selected localities only
   ls_ <- rbindlist(lapply(names(loc_files)[file.exists(loc_files)], function(b)
@@ -165,7 +177,7 @@ if (any(file.exists(band_files))) {
   if (!is.null(loc_ids)) ls_ <- ls_[unique_id %in% as.character(loc_ids)]
   ls_[, val := get(band_type)]
   lq <- ls_[, .(lo = quantile(val, 0.025, names = FALSE), hi = quantile(val, 0.975, names = FALSE),
-                mid = mean(expected), cases = cases[1]),
+                mid = median(expected), cases = cases[1]),
             by = .(buffer, unique_id, state_name, year, month)]
 }
 if (!is.null(lq) && nrow(lq)) {
@@ -186,7 +198,7 @@ if (!is.null(lq) && nrow(lq)) {
     scale_linetype_manual(values = series_lty) +
     scale_y_continuous(labels = scales::comma) + expand_limits(y = 0) +
     labs(title = "Selected localities: observed vs in-sample predicted cases per month",
-         subtitle = paste0("Lines = posterior mean of expected cases; shaded = ", band_lab),
+         subtitle = paste0("Lines = posterior median of expected cases; shaded = ", band_lab),
          x = NULL, y = "Cases per month", colour = NULL, linetype = NULL) +
     base_theme + theme(strip.text = element_text(size = 8))
   n_loc <- uniqueN(lq$unique_id)
