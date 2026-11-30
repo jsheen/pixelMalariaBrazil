@@ -64,6 +64,19 @@ locs_m <- st_transform(locs[locs$unique_id %in% unique(merged$unique_id), ], 588
 
 base_out_dir <- '~/pixelMalariaBrazil/results/locality_models/'     # original (7 km) results
 out_dir <- paste0(sub("/+$", "", Sys.getenv("OUT_DIR", base_out_dir)), "/")
+
+# Forecasting versions (set at submission; default off = the explanatory model, as before):
+#   CASE_LAGS=1  adds log(1 + cases last month), log(1 + mean cases over the previous
+#                12 months) and a "no cases last month" indicator to the model
+#   LAGS_ONLY=1  (with CASE_LAGS=1) keeps only the case lags, seasonality, year and the
+#                locality effect: no deforestation, landscape, access or climate terms.
+#                Used to measure what the environmental covariates add beyond case history.
+# Results go to a subfolder of OUT_DIR so the explanatory fits are not overwritten.
+case_lags <- Sys.getenv("CASE_LAGS") == "1"
+lags_only <- Sys.getenv("LAGS_ONLY") == "1"
+if (lags_only && !case_lags) stop("LAGS_ONLY=1 needs CASE_LAGS=1")
+if (case_lags) out_dir <- paste0(out_dir, if (lags_only) "caselags_only/" else "caselags/")
+cat("Case lags:", case_lags, " Lags only:", lags_only, "\n")
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 cat("Results will be written to:", out_dir, "\n")
 # find a results file in this run's folder, else in the original 7 km folder
@@ -90,6 +103,28 @@ uf_code <- c("11" = "Rondônia", "12" = "Acre", "13" = "Amazônas", "14" = "Rora
 merged[, state_name := uf_code[as.character(UF_IBGE)]]
 if (anyNA(merged$state_name)) stop("Unrecognized UF_IBGE values: ",
                                    paste(unique(merged[is.na(state_name), UF_IBGE]), collapse = ", "))
+
+# lagged case terms (forecasting versions only), built on the full data before any
+# state subset or hold-out split, so each row uses the observed cases of earlier months.
+# A lag is NA where the previous month(s) are missing, so shift() never reaches across a gap.
+lag_vars <- c("log_cases_lag1", "log_cases_m12", "zero_lag1")
+if (case_lags) {
+  merged[, t_idx := year * 12L + month]
+  setorder(merged, unique_id, t_idx)
+  if (anyDuplicated(merged[, .(unique_id, t_idx)])) stop("Duplicate locality-months in merged")
+  merged[, `:=`(ok1  = (t_idx - shift(t_idx, 1L))  == 1L,                     # previous row = previous month
+                ok12 = (t_idx - shift(t_idx, 12L)) == 12L,                    # previous 12 rows = previous 12 months
+                lag1 = shift(cases, 1L),
+                m12  = frollmean(shift(cases, 1L), n = 12L, align = "right")),  # mean of t-1 ... t-12
+         by = unique_id]
+  merged[, `:=`(log_cases_lag1 = fifelse(ok1  %in% TRUE, log1p(lag1), NA_real_),
+                log_cases_m12  = fifelse(ok12 %in% TRUE, log1p(m12),  NA_real_),
+                zero_lag1      = fifelse(ok1  %in% TRUE, as.numeric(lag1 == 0), NA_real_))]
+  merged[, c("ok1", "ok12", "lag1", "m12", "t_idx") := NULL]
+  print(merged[!is.na(log_cases_m12), .(rows_with_lags = .N,
+                                        share_zero_last_month = round(mean(zero_lag1), 3),
+                                        cor_lag1_m12 = round(cor(log_cases_lag1, log_cases_m12), 3))])
+}
 
 # observations per state
 print(merged[, .(observations = .N, localities = uniqueN(unique_id), cases = sum(cases)),
@@ -179,10 +214,11 @@ if ("All" %in% amazon_states) {
   if (is.null(ro_file)) stop("RO_locality_hyperpar.csv not found; use START_FROM instead")
   hp <- fread(ro_file)
   hp <- hp[term != "Precision for loc_year_idx"]          # term no longer in the model
+  if (lags_only) hp <- hp[!grepl("_grouped", term)]       # no climate terms in the lags-only model
   val_col <- if ("mode" %in% names(hp)) "mode" else "0.5quant"
   theta_start <- mapply(to_internal, hp$term, hp[[val_col]])
   names(theta_start) <- hp$term
-  print(round(theta_start, 3))                            # should be 10 hyperparameters
+  print(round(theta_start, 3))                            # 10 hyperparameters (4 if LAGS_ONLY=1)
 }
 
 # Optional starting values for any run (internal scale, 10 hyperparameters):
@@ -197,6 +233,14 @@ if (nzchar(Sys.getenv("START_FROM"))) {
 }
 if (nzchar(Sys.getenv("START_THETA")))
   theta_override <- as.numeric(strsplit(Sys.getenv("START_THETA"), ",")[[1]])
+# the lags-only model has no climate terms: drop their starting values (needs a named vector,
+# as saved in *_theta_mode.rds; START_THETA must then be given with the 4 values directly)
+if (lags_only && !is.null(theta_override) && length(theta_override) > 4) {
+  if (is.null(names(theta_override)))
+    stop("LAGS_ONLY=1: starting values have no names; give START_THETA with 4 values instead")
+  theta_override <- theta_override[!grepl("_grouped", names(theta_override))]
+  if (length(theta_override) != 4) stop("LAGS_ONLY=1: expected 4 starting values, got ", length(theta_override))
+}
 if (!is.null(theta_override)) cat("Starting values:", round(theta_override, 3), "\n")
 
 # CONFIG=1 at submission saves the internal configuration needed for
@@ -219,9 +263,11 @@ for (input_state in amazon_states) {
   cat("\n==========", input_state, "==========\n")
   
   # --- data for this state (only the columns the model needs) ---
-  keep <- c("unique_id", "year", "month", "cases", fixed_vars, climate_vars)
+  keep <- c("unique_id", "year", "month", "cases", fixed_vars, climate_vars, if (case_lags) lag_vars)
   d <- if (is_all) merged[, ..keep] else merged[state_name == input_state, ..keep]
-  d <- d[complete.cases(d[, c(fixed_vars, climate_vars), with = FALSE])]   # drops first lagged months
+  # drops first lagged months (and, with CASE_LAGS=1, each locality's first 12 months).
+  # The lags-only model uses the same rows as the full lag model, so the two are comparable.
+  d <- d[complete.cases(d[, c(fixed_vars, climate_vars, if (case_lags) lag_vars), with = FALSE])]
   # optional hold-out: fit only on years up to TRAIN_END_YEAR (e.g. 2023), leaving later years for testing
   train_end <- suppressWarnings(as.integer(Sys.getenv("TRAIN_END_YEAR", NA)))
   if (!is.na(train_end)) {
@@ -299,6 +345,19 @@ for (input_state in amazon_states) {
   form <- if (length(drop_terms)) {
     update(form_full, as.formula(paste(". ~ . -", paste(drop_terms, collapse = " - "))))
   } else form_full
+
+  # forecasting versions: add the case lags (unstandardised: IRR per one-unit change in
+  # log(1 + cases), roughly a 2.7-fold change in recent cases). With the hurdle family they
+  # enter the count part only, like every other covariate.
+  if (case_lags) form <- update(form, . ~ . + log_cases_lag1 + log_cases_m12 + zero_lag1)
+  if (lags_only) {
+    form <- cases ~ 1 +
+      log_cases_lag1 + log_cases_m12 + zero_lag1 +
+      month_control_cosine +
+      factor(year) +
+      f(loc_idx, model = "bym2", graph = graph_file, scale.model = TRUE,
+        adjust.for.con.comp = TRUE, hyper = bym2_prior)
+  }
   print(form)
   
   # -----------------------------------------------------------------
@@ -349,7 +408,8 @@ for (input_state in amazon_states) {
   saveRDS(list(state = input_state, train_end = train_end, use_vars = use_vars, dropped = dropped,
                scale_info = scale_info, ids = ids, tmax_grid = tmax_grid, ptot_grid = ptot_grid,
                ONI_grid = ONI_grid, fixed_vars = fixed_vars, climate_vars = climate_vars,
-               exclude_vars = exclude_vars),
+               exclude_vars = exclude_vars, case_lags = case_lags, lags_only = lags_only,
+               lag_vars = if (case_lags) lag_vars),
           paste0(out_dir, state_abrev, "_prep.rds"))
   
   cat("Rows:", nrow(d), " Localities:", length(ids), "\n")
