@@ -1,0 +1,179 @@
+# =================================================================
+# Builds app/data/realtime.js: the model's predictions for each month of the app year redone with only the
+# information available on the planning date (the 10th of that month), for the Targeting tab.
+#
+#   Rscript app/prepare_realtime_data.R
+#
+# The fitted model is kept (in-sample, as on the rest of the page). Its inputs are replaced by what was known
+# on the 10th of month t, for the prediction of month t:
+#   - cases (last month, 12-month mean): each of the last 12 months as entered in SIVEP by then (DT_DIGIT),
+#     i.e. the model's counts minus the cases entered later; plus a nowcast of the missing ones (completeness by
+#     state learnt from the PREVIOUS year; missing ~ (reported + 0.5)(1 - F)/F, shared out within the state in
+#     proportion to reported + 0.5 x 12-month mean)
+#   - forest area, population: the previous year's maps (MapBiomas and LandScan come out the year after)
+#   - forest edge change: the latest year-over-year change known (previous year minus the one before)
+#   - deforestation (last month; 12-month change): MapBiomas Alerta alerts published by then
+#     (pipeline/pull_alerta_vintages.py), in place of the yearly MapBiomas totals spread over months
+#   - climate: unchanged (ERA5-Land for last month is out by about the 8th)
+#   - El Niño: unchanged (same for every locality, so it doesn't move the ranking)
+# Each replacement is standardised with the fit's own means/SDs and applied with the fit's coefficients as a
+# change in log(mu): dnc (with nowcast) and draw (without). The page multiplies mu by exp(d).
+# Also written: last month's counts (reported, nowcast) and the cases notified in each 10th-to-9th window.
+# Needs: app_data.js, history merged.csv, the fit's All_prep.rds and All_contributions.csv.gz, SIVEP NOTIyy
+# files for the previous, app and next year, <out_dir>/alerta_vintages.csv. Output holds case counts: local only.
+# =================================================================
+suppressPackageStartupMessages({ library(data.table); library(jsonlite); library(yaml) })
+root <- normalizePath(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE))), ".."))
+cfg <- read_yaml(file.path(root, "pipeline/config.yml"))
+sivep_dir <- path.expand("~/pixelMalariaBrazil_secrets/sivep")
+fit_dir <- file.path(root, "results/locality_models_2km/caselags")
+DAY <- 10L; BUF <- pi * 2^2
+
+ad <- readLines(file.path(root, "app/data/app_data.js"), warn = FALSE)
+ad <- fromJSON(sub(";\\s*$", "", sub("^window.APP_DATA = ", "", paste(ad, collapse = ""))), simplifyVector = FALSE)
+ids <- unlist(ad$locs$id); N <- length(ids)
+yr <- as.integer(names(ad$models[[1]]$years)[1])
+T0 <- yr * 12L                                    # t = year*12 + month; target months T0+1 .. T0+12
+cat("App:", N, "localities, year", yr, "\n")
+mstart <- function(t) as.IDate(sprintf("%d-%02d-01", (t - 1L) %/% 12L, (t - 1L) %% 12L + 1L))
+plan_date <- function(t) mstart(t) + (DAY - 1L)
+
+# ---- the fit's inputs and coefficients ------------------------------------------------------------
+cb <- fread(Sys.glob(file.path(fit_dir, "insample_*/All_contributions.csv.gz"))[1])
+cb[, unique_id := as.character(unique_id)]
+cb <- cb[unique_id %in% ids][, t := year * 12L + month]
+terms <- c("log_cases_lag1", "log_cases_m12", "zero_lag1", "z_forest_area_prop", "z_population", "z_edge_change_lag1",
+           "z_primary_prop_lag1", "z_secondary_prop_lag1", "z_deforestation_change_12mo_period_primary",
+           "z_primary_prop_lag1:z_forest_area_prop")
+coef1 <- function(term) { x <- cb[[paste0("x_", term)]]; ok <- abs(x) > 1e-6; median(cb[[paste0("c_", term)]][ok] / x[ok]) }
+B <- setNames(vapply(terms, coef1, 0), terms)
+cat("Coefficients:\n"); print(round(B, 4))
+sc <- as.data.table(readRDS(file.path(fit_dir, "All_prep.rds"))$scale_info)
+z <- function(v, x) (x - sc[var == v, mean]) / sc[var == v, sd]
+
+# ---- history: the model's case counts and yearly layers ---------------------------------------------
+mg <- fread(path.expand(cfg$history), select = c("unique_id", "year", "month", "cases", "forest_area_prop", "edge_prop", "population"))
+mg[, unique_id := as.character(unique_id)]
+mg <- mg[year >= yr - 3L & unique_id %in% ids][, t := year * 12L + month]
+yearly <- mg[, .(forest_area_prop = first(forest_area_prop), edge_prop = first(edge_prop), population = first(population)),
+             by = .(unique_id, year)]
+
+# ---- SIVEP ------------------------------------------------------------------------------------------
+read_sivep <- function(y, digit = TRUE) {
+  f <- file.path(sivep_dir, sprintf("NOTI%02d_SIVEP.csv", y %% 100))
+  if (!file.exists(f)) return(NULL)
+  cols <- c("DT_NOTIF", if (digit) "DT_DIGIT")
+  x <- fread(f, colClasses = "character", select = c(cols, "MUN_INFE", "LOC_INFE", "RES_EXAM", "ID_LVC "))
+  setnames(x, trimws(names(x)))
+  x <- x[RES_EXAM != "1" & trimws(ID_LVC) != "1" & MUN_INFE != "" & LOC_INFE != ""]
+  x[, `:=`(unique_id = paste0(MUN_INFE, "_", as.integer(LOC_INFE)), uf = substr(MUN_INFE, 1, 2),
+           n = as.IDate(DT_NOTIF, format = "%d/%m/%Y"))]
+  if (digit) x[, e := as.IDate(DT_DIGIT, format = "%d/%m/%Y")]
+  x[, intersect(c("MUN_INFE", "LOC_INFE", "RES_EXAM", "ID_LVC", cols), names(x)) := NULL][]
+}
+s <- rbind(read_sivep(yr - 1L), read_sivep(yr))
+if (!any(year(s$n) == yr - 1L, na.rm = TRUE)) stop("Need NOTI", (yr - 1) %% 100, "_SIVEP.csv (previous year's entry dates)")
+s <- s[!is.na(n) & !is.na(e)][, u := year(n) * 12L + month(n)]
+cat(sprintf("SIVEP %d-%d: %s cases with entry dates\n", yr - 1L, yr, format(nrow(s), big.mark = ",")))
+
+# completeness by state from the previous year: share entered within x days of the start of the case's month
+tr <- s[year(n) == yr - 1L][, x := as.integer(e - (n - mday(n) + 1L))]
+Fcdf <- tr[, .(cdf = list(ecdf(x))), by = uf]
+F_at <- function(st, x) { f <- Fcdf[uf == st, cdf]; if (!length(f)) 1 else f[[1]](x) }
+
+# ---- cases as known on the 10th of each target month ----------------------------------------------------
+known <- vector("list", 12)
+for (k in 1:12) {
+  t <- T0 + k; pd <- plan_date(t); us <- (t - 12L):(t - 1L)
+  late <- s[u %in% us & e > pd, .N, by = .(unique_id, u)]
+  d <- CJ(unique_id = ids, u = us)
+  d[mg, on = .(unique_id, u = t), final := i.cases]
+  d[late, on = .(unique_id, u), late := i.N][is.na(late), late := 0L]
+  d[, `:=`(rep = pmax(final - late, 0), st = substr(unique_id, 1, 2))]
+  d[, m12rep := mean(rep, na.rm = TRUE), by = unique_id]
+  comp <- unique(d[, .(st, u)])[, F := mapply(F_at, st, as.integer(pd - mstart(u)))]
+  d[comp, on = .(st, u), F := i.F]
+  d[, w := fcoalesce(rep, 0) + 0.5 * fcoalesce(m12rep, 0)]
+  d[, `:=`(obs = sum(rep, na.rm = TRUE), wsum = sum(w)), by = .(st, u)]
+  d[, nc := rep + fifelse(F < 1 & wsum > 0, (obs + 0.5) * (1 - F) / F * w / wsum, 0)]
+  known[[k]] <- d[, .(t = t, lag_final = final[u == t - 1L], lag_rep = rep[u == t - 1L], lag_nc = nc[u == t - 1L],
+                      F_last = F[u == t - 1L], m12_final = mean(final), m12_rep = mean(rep), m12_nc = mean(nc)), by = unique_id]
+  L <- d[u == t - 1L]
+  cat(sprintf("  plan %s: last month %s of %s cases entered (%.0f%%); nowcast %s; months before: %.1f%% entered\n",
+      format(pd), format(sum(L$rep, na.rm = TRUE), big.mark = ","), format(sum(L$final, na.rm = TRUE), big.mark = ","),
+      100 * sum(L$rep, na.rm = TRUE) / sum(L$final, na.rm = TRUE), format(round(sum(L$nc, na.rm = TRUE)), big.mark = ","),
+      100 * d[u < t - 1L, sum(rep, na.rm = TRUE) / sum(final, na.rm = TRUE)]))
+}
+K <- rbindlist(known)
+
+# ---- yearly layers as known in year yr: maps up to yr - 1 ---------------------------------------
+Y <- CJ(unique_id = ids, t = T0 + 1:12)
+Y[yearly[year == yr - 1L], on = .(unique_id), `:=`(fa = i.forest_area_prop, pop = i.population)]
+# edge_change_lag1(t) = edge(year of t-1) - edge(year of t-13); with maps only to yr-1, the latest change known
+Y[, y1 := pmin((t - 2L) %/% 12L, yr - 1L)][, y0 := y1 - 1L]
+Y[yearly, on = .(unique_id, y1 = year), e1 := i.edge_prop]
+Y[yearly, on = .(unique_id, y0 = year), e0 := i.edge_prop]
+Y[, edge_change := e1 - e0]
+
+# ---- deforestation: Alerta alerts published by the planning date --------------------------------------
+fv <- file.path(path.expand(cfg$out_dir), "alerta_vintages.csv")
+if (!file.exists(fv)) stop("Missing ", fv, ": run pipeline/pull_alerta_vintages.py")
+av <- fread(fv)[defo_type %in% c("primary", "secondary")][, unique_id := as.character(unique_id)]
+av <- av[unique_id %in% ids]
+av[, `:=`(d = as.integer(substr(det_month, 1, 4)) * 12L + as.integer(substr(det_month, 6, 7)),
+          kn = as.integer(substr(known_from, 1, 4)) * 12L + as.integer(substr(known_from, 6, 7)))]
+Dk <- rbindlist(lapply(T0 + 1:12, function(t) {
+  a <- av[kn <= t & d >= t - 24L & d <= t - 1L]
+  a[, .(pri_last = sum(deforestation_m2[defo_type == "primary" & d == t - 1L]),
+        sec_last = sum(deforestation_m2[defo_type == "secondary" & d == t - 1L]),
+        pri_12 = sum(deforestation_m2[defo_type == "primary" & d >= t - 12L]),
+        pri_prev = sum(deforestation_m2[defo_type == "primary" & d < t - 12L])), by = unique_id][, t := t]
+}))
+cat(sprintf("Alerta known on the 10th of the next month: %.1f km² of %.1f km² detected in %d and eventually published\n",
+            Dk[, sum(pri_last + sec_last)] / 1e6, av[d >= T0 & d < T0 + 12L, sum(deforestation_m2)] / 1e6, yr))
+
+# ---- assemble the change in log(mu) -------------------------------------------------------------------
+X <- cb[t > T0 & t <= T0 + 12L, c("unique_id", "t", paste0("x_", terms)), with = FALSE]
+setnames(X, paste0("x_", terms), paste0("x", seq_along(terms)))      # x1..x10 in the order of `terms`
+X <- K[X, on = .(unique_id, t)]; X <- Y[X, on = .(unique_id, t)]; X <- Dk[X, on = .(unique_id, t)]
+for (v in c("pri_last", "sec_last", "pri_12", "pri_prev")) set(X, which(is.na(X[[v]])), v, 0)
+cat(sprintf("Check: model's last-month and 12-month inputs reproduced from the history for %.1f%% / %.1f%% of rows\n",
+            100 * X[, mean(abs(log1p(lag_final) - x1) < 1e-6, na.rm = TRUE)],
+            100 * X[, mean(abs(log1p(m12_final) - x2) < 1e-6, na.rm = TRUE)]))
+X[, `:=`(zfa = fifelse(is.na(fa), x4, z("forest_area_prop", fa)),
+         zpop = fifelse(is.na(pop), x5, z("population", pop)),
+         zec = fifelse(is.na(edge_change), x6, z("edge_change_lag1", edge_change)),
+         zp = z("primary_prop_lag1", pri_last / 1e6 / BUF), zs = z("secondary_prop_lag1", sec_last / 1e6 / BUF),
+         zdc = z("deforestation_change_12mo_period_primary", (pri_12 - pri_prev) / 1e6 / BUF))]
+X[, `:=`(d_year = B[4] * (zfa - x4) + B[5] * (zpop - x5) + B[6] * (zec - x6),
+         d_defo = B[7] * (zp - x7) + B[8] * (zs - x8) + B[9] * (zdc - x9) + B[10] * (zp * zfa - x10))]
+dcase <- function(lag, m12) with(X, B[1] * (log1p(lag) - x1) + B[2] * (log1p(m12) - x2) + B[3] * ((lag == 0) - x3))
+X[, `:=`(d_nc = dcase(lag_nc, m12_nc), d_rep = dcase(lag_rep, m12_rep))]
+X <- X[!is.na(d_nc + d_year + d_defo)]
+X[, `:=`(dnc = d_year + d_defo + d_nc, draw = d_year + d_defo + d_rep)]
+q <- function(v) sprintf("median %+.3f, 5-95%% %+.2f to %+.2f", median(v), quantile(v, .05), quantile(v, .95))
+cat("Change in log(mu), by input:\n  yearly layers:", q(X$d_year), "\n  deforestation:", q(X$d_defo),
+    "\n  cases + nowcast:", q(X$d_nc), "\n  cases, no nowcast:", q(X$d_rep), "\n")
+
+idx <- (match(X$unique_id, ids) - 1L) * 12L + (X$t - T0 - 1L)
+arr <- function(v, dig) { a <- rep(NA_real_, N * 12); a[idx + 1L] <- round(v, dig); a }
+
+# ---- cases notified in each planning window (10th to the 9th of the next month) ---------------------
+nx <- read_sivep(yr + 1L, digit = FALSE)
+if (is.null(nx)) message("No ", yr + 1L, " SIVEP file: the December window is missing January")
+w <- rbind(s[, .(unique_id, n)], nx[, .(unique_id, n)])
+w <- w[!is.na(n)][, wm := fifelse(mday(n) >= DAY, month(n), month(n) - 1L) + 12L * (year(n) - yr)]
+w <- w[wm >= 1L & wm <= 12L & unique_id %in% ids]
+W <- w[, .N, by = .(j = (match(unique_id, ids) - 1L) * 12L + (wm - 1L))][order(j)]
+cat(sprintf("Window cases (Jan %d %d - Jan %d %d): %s\n", DAY, yr, DAY - 1L, yr + 1L, format(sum(W$N), big.mark = ",")))
+
+stn <- c("11" = "Rondônia", "12" = "Acre", "13" = "Amazonas", "14" = "Roraima", "15" = "Pará",
+         "16" = "Amapá", "17" = "Tocantins", "21" = "Maranhão", "51" = "Mato Grosso")
+Fst <- X[, .(F = round(sum(lag_rep, na.rm = TRUE) / sum(lag_final, na.rm = TRUE), 3)), by = .(st = substr(unique_id, 1, 2))]
+out <- list(created = format(Sys.time(), "%Y-%m-%d %H:%M"), year = yr, days = I(DAY), months = I(1:12),
+            completeness_from = yr - 1L, entered_share = as.list(setNames(Fst$F, stn[Fst$st])),
+            dnc = arr(X$dnc, 4), draw = arr(X$draw, 4), lag_rep = arr(X$lag_rep, 0), lag_nc = arr(X$lag_nc, 2),
+            window = list(start_day = DAY, j = W$j, n = W$N))
+fo <- file.path(root, "app/data/realtime.js")
+writeLines(paste0("window.REALTIME = ", toJSON(out, auto_unbox = TRUE, na = "null", digits = NA), ";"), fo)
+cat("Wrote", fo, sprintf("(%.1f MB)\n", file.size(fo) / 1e6))

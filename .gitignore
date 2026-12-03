@@ -1,3 +1,7 @@
 data/Archive.zip
 results/locality_models_2km_config/All_pred_bands_localities.csv.gz
 results/locality_models_2km_config/All_pred_samples.csv.gz
+app/data/
+.DS_Store
+.Rhistory
+Rplots.pdf

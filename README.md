@@ -1,0 +1,44 @@
+# Locality-level malaria models, Brazilian Legal Amazon
+
+Data (`~/pixelMalariaBrazil_secrets/`) is kept outside the repository.
+
+## Layout
+
+| Folder | What it holds |
+|---|---|
+| `src/data/` | 2 km data build: `0_allocate.R` → `1_merge.R` (writes `merged.csv`), then checks: `2_checkMerged.R`, `2_checkLocIssues.R` (writes the dropped-localities list), `2_checkNeighborGraph.R` (→ `results/graph_checks/`) |
+| `src/archive_7km/` | The original 7 km data build, kept to reproduce the 7 km vs 2 km comparison |
+| `cluster/` | Run on FASRC: `locality_models.R` (fits; `CASE_LAGS=1`, `TRAIN_END_YEAR`, `CONFIG=1` options), `predict_All.R`, `predict_All_samples.R`, `predict_holdout.R` (hold-out years, or `INSAMPLE=1` for a fitted year), `run_locality.sh` |
+| `src/plots/` | Figures, run locally on results copied from the cluster (below) |
+| `app/` | Targeting page, opened in Chrome (see below) |
+| `pipeline/` | Real-time inputs: pulls ERA5-Land, ONI, MapBiomas Alerta and mining; SIVEP cases with a nowcast; builds next month's model data (see `pipeline/README.md`) |
+| `prelim/` | Early exploration |
+
+## Plot scripts → outputs
+
+| Script | Reads | Writes |
+|---|---|---|
+| `forest.R` | `locality_models{,_2km}/*_locality.csv` | `locality_models_2km/forest_plots/` (7 km vs 2 km IRRs) |
+| `targeting_insample.R` | `locality_models_2km/All_capture_*.csv` | `locality_models_2km/targeting_plots/` |
+| `targeting_outsample.R` | `holdout_2km/train*/holdout_*/` | `rolling_2km/`: rule comparison, blends, sequential rule, low vs high transmission, tiers, monthly budget, `rolling_best_combination_by_budget_2km.csv` |
+| `targeting_outsample_nb.R` | same | `rolling_2km/rolling_nb_*` (neighbour-smoothed rule) |
+| `maps_nb.R` | same + `rolling_best_combination_by_budget_2km.csv` | `rolling_2km/rolling_maps_nb_2km.pdf`, `rolling_locality_map_summary_nb_2km.csv` |
+| `nb_heterogeneity.R` | same + `rolling_nb_summary_2km.csv` | `rolling_2km/rolling_nb_heterogeneity_2km.pdf`, `rolling_nb_by_*` |
+| `calibration.R` | `locality_models{,_2km}/All_predictions.csv.gz` | `compare_7km_2km/calibration*` |
+| `timeseries.R` | same + `*_config/All_pred_*` | `compare_7km_2km/timeseries_*`, `fit_statistics.csv`, `band_coverage_<band_type>.csv` |
+
+Run order: `targeting_outsample.R` before `maps_nb.R`; `targeting_outsample_nb.R` before `nb_heterogeneity.R`.
+
+## Targeting app
+
+Open `file:///Users/jsheen/pixelMalariaBrazil/app/index.html` in Chrome (bookmark it). No server needed; only the basemap needs internet.
+It maps each locality's 2 km buffer by predicted cases or P(≥ k cases) per month, and picks the localities
+to visit under a monthly budget. `app/pull_from_cluster.sh` pulls the case-lag results and rebuilds
+`app/data/app_data.js` with `app/prepare_app_data.R`. The app data holds case counts and stays local (git-ignored).
+The Delays tab reads `app/data/delays.js`, built by `Rscript app/prepare_delay_data.R` from the most recent raw SIVEP file in
+`~/pixelMalariaBrazil_secrets/sivep/` (currently `NOTI25_SIVEP.csv` from Zenodo record 20706949, CC-BY 4.0); it holds summaries only.
+The Targeting tab's "Last month's cases" switch reads `app/data/realtime.js`, built by `Rscript app/prepare_realtime_data.R`
+(after `prepare_app_data.R`) from `NOTI24_SIVEP.csv`: every model input as known on the 10th (cases + nowcast with 2023 delays, previous-year maps, Alerta alerts
+published by then via pipeline/pull_alerta_vintages.py; the fit itself is unchanged), and cases notified in each 10th-to-9th visit window (the plans are scored
+on those; the December window uses NOTI25 for January), for the model + nowcast vs the
+simple last-month ranking. Holds case counts: local only.

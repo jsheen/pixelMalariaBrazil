@@ -29,7 +29,7 @@ nb_k       <- 6                   # must match NB_K in predict_holdout.R
 shp_file   <- '~/pixelMalariaBrazil/shapefile/locs_sf'
 set.seed(324)
 
-hold_dir <- function(y) file.path(res_root, paste0("locality_models_2km_train", y - 1), paste0("holdout_", y))
+hold_dir <- function(y) file.path(res_root, "holdout_2km", paste0("train", y - 1), paste0("holdout_", y))
 
 # best settings per budget (mean over test years)
 nbsum <- fread(file.path(plot_dir, "rolling_nb_summary_2km.csv"))

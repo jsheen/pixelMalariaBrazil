@@ -1,0 +1,74 @@
+# Real-time input pipeline: one config for every pull and build step.
+# Paths starting with ~ are expanded. Items marked FILL IN must be set before the first run.
+
+buffer_km: 2                                   # radius of each locality's buffer (matches the 2 km model)
+localities: ~/pixelMalariaBrazil/shapefile/locs_sf
+dropped_localities: ~/pixelMalariaBrazil_secrets/dropped_localities_coords.csv
+history: ~/pixelMalariaBrazil_secrets/twokm/merged.csv     # model data so far (yearly layers are carried forward from here)
+out_dir: ~/pixelMalariaBrazil_secrets/realtime            # pulled inputs: one folder per month, e.g. realtime/2025-01/
+
+earth_engine:
+  project: ee-justinksheen                     # Google Cloud project registered for Earth Engine
+  batch_size: 1500                             # localities per reduceRegions request
+
+era5:
+  # As in the export behind Climate_ERA5_Monthly_*_<year>.csv: daily aggregates, monthly max of daily maxima
+  # and sum of daily rainfall (clamped at 0), mean over the 2 km buffer on the native grid.
+  collection: ECMWF/ERA5_LAND/DAILY_AGGR
+
+oni:
+  # NOAA CPC Oceanic Niño Index (3-month running mean, labelled by season).
+  oni_url: https://www.cpc.ncep.noaa.gov/data/indices/oni.ascii.txt
+  # Monthly Niño 3.4 anomaly, available about a month earlier than the ONI season that ends in that month.
+  nino34_url: https://www.cpc.ncep.noaa.gov/data/indices/ersst5.nino.mth.91-20.ascii
+  # Which month an ONI season is assigned to in oniMonthly.csv. Check against the existing file before use:
+  #   "center" = DJF -> January,  "end" = DJF -> February
+  season_month: center
+  history_file: ~/Desktop/secDef/InteriorEdge/data/ONI/oniMonthly.csv   # the ONI series the model was built with
+
+alerta:
+  # source: api   -> polygons from the MapBiomas Alerta API (fetch_alerta.py; needs MAPBIOMAS_ALERTA_EMAIL/PASSWORD)
+  # source: asset -> the uploaded asset below (only as current as its last upload)
+  source: api
+  # As in the export behind Monthly_Alerta_PrimSec_*_batch_*.csv (2 km buffers despite the "7km" in the name).
+  asset: projects/ee-justinksheen/assets/mb_alerta   # uploaded MapBiomas Alerta polygons: re-upload to add new months
+  locality_asset: projects/ee-justinksheen/assets/locs_sf   # same points as shapefile/locs_sf (the pull buffers the local copy)
+  date_property: DATADETEC                     # detection date, ms since epoch
+  first_alert_year: 2019
+  secondary_asset: projects/mapbiomas-public/assets/brazil/lulc/collection10/mapbiomas_brazil_collection10_deforestation_secondary_vegetation_v2
+  last_sv_year: 2024                           # last classification_YYYY band; later alerts use this year's map
+  scale_m: 30
+  tile_scale: 2                                # raise to 4 if Earth Engine runs out of memory
+
+yearly:
+  # Forest edge and forest area as in Forest_Edge_* / MapBiomas_Forest_* exports; population as in Buffer*_LandScan_*.
+  mapbiomas_lulc: projects/mapbiomas-public/assets/brazil/lulc/v1
+  mapbiomas_collection: 10                     # Collection 10 covers to 2024; a new year comes with a new collection
+  landscan: projects/sat-io/open-datasets/ORNL/LANDSCAN_GLOBAL
+
+mining:
+  # MapBiomas Collection 11 mining (released 2 Dec 2026), 1985-2025, one band per year. Pixel code ABCC:
+  # A = 1 garimpo (artisanal) / 2 industrial; B = 1 exposed soil / 2 revegetated; CC = substance
+  asset: projects/mapbiomas-public/assets/brazil/lulc/collection11/mapbiomas_brazil_collection11_mining_substances_v1
+  band_pattern: "classification_{year}"
+  scale_m: 30
+
+sivep:
+  # Case-level SIVEP-Malaria notifications, one row per notification: the raw NOTIyy_SIVEP.csv files
+  # (';'-separated, Latin-1), e.g. the CC-BY release on Zenodo (records 20706957 for 2004-2024 and
+  # 20706949 for 2025-26) or the adviser's copy. Several files can be given as a glob.
+  # Checked on 2024: positive exams, no cure-verification slides, month from DT_NOTIF reproduce
+  # 98.9% of locality-months in locality_case.csv exactly (total 2.6% lower: a different extract).
+  file: FILL IN                                # e.g. ~/pixelMalariaBrazil_secrets/sivep/NOTI*_SIVEP.csv
+  columns:
+    municipality: MUN_INFE                     # unique_id = MUN_INFE + "_" + LOC_INFE
+    locality: LOC_INFE
+    occurrence_date: DT_NOTIF                  # sets the case's month
+    entry_date: DT_DIGIT                       # date entered in the system (for the reporting delay)
+  keep:                                        # every condition must hold
+    - {column: RES_EXAM, not: ["1"]}           # 1 = negative
+    - {column: ID_LVC, not: ["1"]}             # 1 = cure-verification slide (LVC)
+  nowcast:
+    max_delay_months: 6                         # months after which a month counts as complete
+    training_months: 36                         # complete months used to estimate the delay distribution
+    draws: 200
