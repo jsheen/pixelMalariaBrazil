@@ -35,7 +35,7 @@ map_w     <- NULL        # NULL = best at budget_map; or e.g. 0.8
 nb_k      <- 6           # must match NB_K used in predict_holdout.R
 set.seed(324)            # random tie-breaking (rarely matters: blend scores almost never tie)
 
-hold_dir <- function(y) file.path(res_root, paste0("locality_models_2km_train", y - 1), paste0("holdout_", y))
+hold_dir <- function(y) file.path(res_root, "holdout_2km", paste0("train", y - 1), paste0("holdout_", y))
 
 # best two-way blend at 5% (purple line), for comparison
 best_tab  <- fread(file.path(plot_dir, "rolling_best_combination_by_budget_2km.csv"))

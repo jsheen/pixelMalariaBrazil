@@ -5,7 +5,7 @@
 #   score    = w * rank(smoothed) + (1 - w) * rank(model prediction)
 # alpha = 0 is the usual two-way blend, so every comparison is like for like.
 #
-# Reads  <res_root>/locality_models_2km_train<Y-1>/holdout_<Y>/All_capture_monthly_nb.csv
+# Reads  <res_root>/holdout_2km/train<Y-1>/holdout_<Y>/All_capture_monthly_nb.csv
 #        (from predict_holdout.R) and the 'Cases last month' rows of All_capture_monthly.csv
 # Writes <res_root>/rolling_2km/rolling_nb_2km.pdf and CSVs
 # =================================================================
@@ -19,7 +19,7 @@ plot_dir   <- file.path(res_root, "rolling_2km")
 suffix     <- ""          # "" = all localities; "_high" / "_low" for the transmission tiers
 dir.create(plot_dir, recursive = TRUE, showWarnings = FALSE)
 
-hold_dir <- function(y) file.path(res_root, paste0("locality_models_2km_train", y - 1), paste0("holdout_", y))
+hold_dir <- function(y) file.path(res_root, "holdout_2km", paste0("train", y - 1), paste0("holdout_", y))
 nb_files <- sapply(test_years, function(y) file.path(hold_dir(y), paste0("All_capture_monthly_nb", suffix, ".csv")))
 ok <- file.exists(nb_files)
 if (!any(ok)) stop("No All_capture_monthly_nb files: rerun predict_holdout.R (current version)")

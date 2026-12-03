@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Real-time malaria targeting: data and pipeline</title>
+<!-- Render to PNG (from the repository root):
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars \
+    --window-size=1600,1250 --force-device-scale-factor=2 \
+    --screenshot=results/pipeline_schematic.png file://$PWD/src/plots/pipeline_schematic.html -->
+<style>
+  :root {
+    --ink: #1d1d1f; --ink2: #6e6e73; --bg: #fbfbfa;
+    --blue: #257de0; --blue-bg: #eaf2fd; --sky: #5aa1ee; --sky-bg: #f1f7fe;
+    --orange: #f47230; --orange-bg: #fef0e8; --gray: #9a9a9f; --gray-bg: #f1f1f2;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 1600px; height: 1250px; background: var(--bg); color: var(--ink);
+         font: 17px/1.35 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+         padding: 52px 64px; }
+  h1 { font-size: 34px; font-weight: 700; letter-spacing: -.01em; }
+  .lede { color: var(--ink2); font-size: 18px; margin: 6px 0 30px; }
+  .label { font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+           color: var(--ink2); margin-bottom: 14px; }
+
+  /* inputs */
+  .cards { display: grid; grid-template-columns: 1.25fr 1fr 1fr 1fr; gap: 18px; margin-bottom: 44px; }
+  .card { background: #fff; border-radius: 16px; padding: 20px 22px; box-shadow: 0 1px 2px rgba(0,0,0,.05), 0 4px 14px rgba(0,0,0,.04);
+          border-top: 5px solid; }
+  .card h3 { font-size: 19px; margin-bottom: 2px; }
+  .card .when { font-size: 14px; color: var(--ink2); margin-bottom: 16px; }
+  ul { list-style: none; padding: 0; display: grid; gap: 9px; }
+  li { display: grid; gap: 1px; padding-left: 12px; border-left: 3px solid var(--tint); }
+  li .nm { font-size: 16px; font-weight: 600; }
+  li.key .nm { font-weight: 800; }
+  li .src { font-size: 13.5px; color: var(--ink2); }
+  .m  { border-color: var(--blue);   --tint: #b7d3f6; }
+  .ma { border-color: var(--sky);    --tint: #cfe2f9; }
+  .y  { border-color: var(--orange); --tint: #f9c8ad; }
+  .f  { border-color: var(--gray);   --tint: #d6d6da; }
+
+  /* pipeline */
+  .flow { position: relative; display: grid; grid-template-columns: repeat(6, 1fr); gap: 34px; }
+  .step { position: relative; background: #fff; border-radius: 16px; padding: 18px;
+          box-shadow: 0 1px 2px rgba(0,0,0,.05), 0 4px 14px rgba(0,0,0,.04); min-height: 128px; }
+  .num { width: 34px; height: 34px; border-radius: 50%; background: var(--blue); color: #fff; font-weight: 700;
+         display: grid; place-items: center; font-size: 16px; margin-bottom: 10px; }
+  .step.out .num { background: var(--orange); }
+  .step h4 { font-size: 18px; margin-bottom: 4px; }
+  .step p { font-size: 15px; color: var(--ink2); }
+  .step:not(:last-child)::after { content: ""; position: absolute; right: -28px; top: 56px; width: 26px; height: 2px;
+          background: #b9b9be; }
+  .step:not(:last-child)::before { content: ""; position: absolute; right: -32px; top: 51px; border: 6px solid transparent;
+          border-left: 9px solid #b9b9be; }
+
+  .yearly { display: flex; align-items: center; gap: 16px; margin-top: 26px; background: var(--orange-bg);
+            border-radius: 14px; padding: 14px 20px; font-size: 16px; }
+  .yearly b { color: #c24f12; white-space: nowrap; }
+  .yearly .sep { color: #e3a27f; }
+
+  .tag { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase;
+         padding: 1px 7px; border-radius: 999px; vertical-align: 2px; margin-left: 4px; }
+  .tag.new { background: #1d1d1f; color: #fff; }
+  .tag.chk { background: #fff4d6; color: #8a5a00; border: 1px solid #f2c14e; }
+  li.plan { border-left-style: dashed; }
+  .step.new { outline: 2px dashed #1d1d1f; outline-offset: -2px; }
+  .step.new .num { background: #1d1d1f; }
+  .caveats { display: flex; gap: 14px; margin-top: 30px; }
+  .cav { flex: 1; font-size: 15px; color: var(--ink2); border-left: 3px solid #f2a600; padding: 2px 0 2px 12px; }
+  .cav b { color: var(--ink); }
+  li .t { font-size: 12.5px; color: var(--ink); display: flex; gap: 10px; flex-wrap: wrap; margin-top: 1px; }
+  li .t span { white-space: nowrap; }
+  li .t .av::before { content: "◷ "; color: var(--ink2); }
+  li .t .pt::before { content: "⏱ "; color: var(--ink2); }
+  .tline { position: relative; background: #fff; border-radius: 16px; padding: 18px 26px 16px; margin-bottom: 34px;
+           box-shadow: 0 1px 2px rgba(0,0,0,.05), 0 4px 14px rgba(0,0,0,.04); }
+  .axis { position: relative; height: 2px; background: #c9c9ce; margin: 34px 10px 44px; }
+  .ev { position: absolute; top: -6px; transform: translateX(-50%); text-align: center; width: 190px; }
+  .ev i { display: block; width: 14px; height: 14px; border-radius: 50%; margin: 0 auto; border: 2px solid #fff; }
+  .ev .d { font-size: 12px; font-weight: 700; color: var(--ink2); position: absolute; top: -22px; left: 0; right: 0; }
+  .ev .w { font-size: 13.5px; margin-top: 6px; line-height: 1.25; }
+  .ev.plan i { width: 20px; height: 20px; margin-top: -3px; background: var(--orange); }
+</style>
+</head>
+<body>
+  <h1>Real-time malaria targeting</h1>
+  <div class="lede">What the case-lag model uses, when each input becomes available, and how long each pull takes (measured on the 2024 test pull, 15,252 localities). Plans are made on the 10th of each month.</div>
+
+  <div class="label">Model inputs, by how often they update</div>
+  <div class="cards">
+    <div class="card m">
+      <h3>Monthly</h3><div class="when">new value every month</div>
+      <ul>
+        <li class="key"><span class="nm">Cases last month <span class="tag new">nowcast</span></span><span class="src">SIVEP-Malaria, corrected for entry delay</span>
+          <span class="t"><span class="av">~70% entered by the 10th</span><span class="pt">~1 min</span></span></li>
+        <li class="key"><span class="nm">Cases, past 12 months</span><span class="src">SIVEP-Malaria, as entered + nowcast</span>
+          <span class="t"><span class="av">~99% entered</span></span></li>
+        <li><span class="nm">Temperature, rainfall</span><span class="src">ERA5-Land daily, Earth Engine</span>
+          <span class="t"><span class="av">~8 days after month end</span><span class="pt">40 s</span></span></li>
+        <li><span class="nm">El Niño (ONI) <span class="tag chk">check timing</span></span><span class="src">NOAA text file, no login</span>
+          <span class="t"><span class="av">early in the month</span><span class="pt">seconds</span></span></li>
+        <li><span class="nm">Season</span><span class="src">calendar month</span></li>
+      </ul>
+    </div>
+    <div class="card ma">
+      <h3>Monthly, from alerts</h3><div class="when">published weekly, validated with a long lag</div>
+      <ul>
+        <li><span class="nm">Primary, secondary deforestation</span><span class="src">MapBiomas Alerta + secondary-vegetation map</span>
+          <span class="t"><span class="av">median ~5 months after detection</span><span class="pt">~5 min</span></span></li>
+        <li><span class="nm">12-month change</span><span class="src">primary deforestation, derived</span></li>
+        <li><span class="nm">Only ~4% of last month's alerts</span><span class="src">are published by the 10th; the model's effects are near zero, so little is lost</span></li>
+        <li class="plan"><span class="nm">New alerts via API <span class="tag new">needs login</span></span><span class="src">your uploaded asset covers to Dec 2025</span></li>
+      </ul>
+    </div>
+    <div class="card y">
+      <h3>Yearly</h3><div class="when">one value per year; the previous year's map is used</div>
+      <ul>
+        <li><span class="nm">Forest area, forest edge change</span><span class="src">MapBiomas land cover, Earth Engine</span>
+          <span class="t"><span class="av">new collection each ~Dec (Col. 11 with 2025: 2 Dec 2026)</span></span></li>
+        <li><span class="nm">Population</span><span class="src">LandScan, Earth Engine</span>
+          <span class="t"><span class="av">a year or more late (2024 is latest)</span></span></li>
+        <li><span class="nm">All three together</span><span class="src">one pull per year</span><span class="t"><span class="pt">9 min</span></span></li>
+        <li class="plan"><span class="nm">Mining area <span class="tag new">to add</span></span><span class="src">MapBiomas Col. 11 mining, garimpo vs industrial, 1985–2025</span>
+          <span class="t"><span class="av">yearly, with the collection</span><span class="pt">~5 min (est.)</span></span></li>
+      </ul>
+    </div>
+    <div class="card f">
+      <h3>Fixed</h3><div class="when">never changes</div>
+      <ul>
+        <li><span class="nm">Roads</span><span class="src">paved and unpaved road length</span></li>
+        <li><span class="nm">Protected areas</span><span class="src">conservation units and Indigenous lands</span></li>
+        <li><span class="nm">Locality effect</span><span class="src">spatial term estimated by the model</span></li>
+        <li><span class="nm">Year effect</span><span class="src">estimated by the model</span></li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="label">One month, for the plan covering the 10th to the 9th of the next month</div>
+  <div class="tline">
+    <div class="axis">
+      <div class="ev" style="left:5%"><span class="d">Day 1</span><i style="background:#9a9a9f"></i><div class="w">Last month ends;<br>cases still being entered</div></div>
+      <div class="ev" style="left:22%"><span class="d">~Day 5</span><i style="background:#9a9a9f"></i><div class="w">ONI for last month<br>(timing to check)</div></div>
+      <div class="ev" style="left:42%"><span class="d">~Day 8</span><i style="background:#257de0"></i><div class="w">ERA5-Land complete<br>for last month</div></div>
+      <div class="ev plan" style="left:62%"><span class="d">Day 10</span><i></i><div class="w"><b>Pull, nowcast, plan</b><br>~10 min of pulls</div></div>
+      <div class="ev" style="left:93%"><span class="d">Day 9, next month</span><i style="background:#f47230"></i><div class="w">Visits end;<br>score on cases notified</div></div>
+    </div>
+  </div>
+
+  <div class="flow">
+    <div class="step"><div class="num">1</div><h4>Pull new data</h4><p>SIVEP extract, ERA5-Land (40 s), ONI, Alerta (~5 min)</p></div>
+    <div class="step new"><div class="num">2</div><h4>Nowcast cases</h4><p>Fill in late entries by state, delays learnt from last year (~1 min)</p></div>
+    <div class="step"><div class="num">3</div><h4>Build inputs</h4><p>Case history plus the previous year's maps (&lt; 1 min)</p></div>
+    <div class="step new"><div class="num">4</div><h4>Predict</h4><p>Expected cases per locality; forecast mode still to build</p></div>
+    <div class="step out"><div class="num">5</div><h4>Target</h4><p>Top localities for the budget, mapped by state</p></div>
+    <div class="step out"><div class="num">6</div><h4>Score and repeat</h4><p>Compare with cases notified in the window, then back to step 1</p></div>
+  </div>
+  <div class="yearly">
+    <b>Every year, ~December</b><span class="sep">→</span><span>New MapBiomas collection: pull forest, edge, mining (~15 min); LandScan when out</span><span class="sep">→</span>
+    <span>Refit the model on the cluster (~40 min)</span><span class="sep">→</span><span>New fit feeds step 4</span>
+  </div>
+
+  <div class="caveats">
+    <div class="cav"><b>Entry delay.</b> On the 10th about 70% of last month's cases are entered (Roraima ~45%); the nowcast fills the rest.</div>
+    <div class="cav"><b>Inputs lag.</b> Alerts take months to publish, yearly maps arrive about a year late; the latest available values are used.</div>
+    <div class="cav"><b>Still in-sample.</b> With every input as known on the 10th, the model + nowcast reaches 35.6% of 2024 cases vs 30.6% for last month's highest; the fit itself saw 2024.</div>
+  </div>
+</body>
+</html>

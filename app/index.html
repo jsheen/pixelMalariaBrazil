@@ -1,0 +1,909 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Malaria hotspot targeting</title>
+<link rel="stylesheet" href="vendor/leaflet.css">
+<style>
+  :root {
+    --surface-1: #ffffff; --surface-2: #f6f6f4; --border: #e2e2de;
+    --text-primary: #191919; --text-secondary: #666666;
+    --series-1: #257de0; --baseline: #a3a3a3; --target: #f47230;
+    --seq-1: #cce3fd; --seq-2: #9dc8f7; --seq-3: #6aabf1; --seq-4: #338ced; --seq-5: #1b64be; --seq-6: #0e3d7e;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+               color: var(--text-primary); background: var(--surface-2); }
+  #app { display: grid; grid-template-columns: 290px 1fr 430px; height: 100vh; }
+  aside, #right { overflow-y: auto; padding: 14px 16px; background: var(--surface-1); }
+  aside { border-right: 1px solid var(--border); }
+  #right { border-left: 1px solid var(--border); }
+  #map { height: 100%; }
+  h1 { font-size: 15px; margin: 0 0 2px; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-secondary);
+       margin: 18px 0 6px; font-weight: 600; }
+  .sub { color: var(--text-secondary); font-size: 12px; }
+  label { display: block; margin: 8px 0 3px; font-weight: 500; }
+  select, input[type=number] { width: 100%; padding: 5px 6px; border: 1px solid var(--border); border-radius: 6px;
+                               font: inherit; background: var(--surface-1); }
+  input[type=range] { width: 100%; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row > * { flex: 1; }
+  .seg { display: flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  .seg button { flex: 1; border: 0; background: var(--surface-1); padding: 5px 4px; font: inherit; cursor: pointer; }
+  .seg button + button { border-left: 1px solid var(--border); }
+  .seg button.on { background: var(--text-primary); color: #fff; }
+  #months { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
+  #months button { border: 1px solid var(--border); background: var(--surface-1); border-radius: 6px; padding: 4px 0;
+                   font: inherit; cursor: pointer; }
+  #months button.on { background: var(--text-primary); color: #fff; border-color: var(--text-primary); }
+  .note { font-size: 12px; color: var(--text-secondary); background: var(--surface-2); border-radius: 6px;
+          padding: 8px; margin-top: 8px; }
+  .warn { border-left: 3px solid #f2a600; }
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .tile { background: var(--surface-2); border-radius: 8px; padding: 8px 10px; }
+  .tile .v { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tile .k { font-size: 11px; color: var(--text-secondary); }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th { text-align: left; font-weight: 600; color: var(--text-secondary); font-size: 11px; border-bottom: 1px solid var(--border);
+       padding: 4px 4px; position: sticky; top: 0; background: var(--surface-1); cursor: pointer; }
+  td { padding: 3px 4px; border-bottom: 1px solid var(--surface-2); }
+  td.name { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  table { table-layout: auto; font-size: 12px; }
+  td.n, th.n { text-align: right; }
+  tbody tr { cursor: pointer; } tbody tr:hover { background: var(--surface-2); }
+  #tablewrap { max-height: 360px; overflow-y: auto; }
+  .legend { background: rgba(255,255,255,.95); padding: 8px 10px; border-radius: 8px; line-height: 1.6;
+            box-shadow: 0 1px 4px rgba(0,0,0,.2); font-size: 12px; max-width: 230px; }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 6px; vertical-align: -2px; }
+  .chartlegend { display: flex; gap: 14px; font-size: 12px; margin: 4px 0; }
+  .chartlegend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  #tip { position: fixed; pointer-events: none; background: #191919; color: #fff; padding: 6px 8px; border-radius: 6px;
+         font-size: 12px; display: none; z-index: 2000; max-width: 260px; }
+  button.action { width: 100%; margin-top: 10px; padding: 7px; border-radius: 6px; border: 1px solid var(--text-primary);
+                  background: var(--text-primary); color: #fff; font: inherit; cursor: pointer; }
+  #empty { padding: 40px; }
+  .tabs { display: flex; gap: 4px; background: var(--surface-2); border-radius: 8px; padding: 3px; margin: 12px 0 4px; }
+  .tabs button { flex: 1; border: 0; background: none; padding: 6px; border-radius: 6px; font: inherit; font-weight: 600;
+                 color: var(--text-secondary); cursor: pointer; }
+  .tabs button.on { background: var(--surface-1); color: var(--text-primary); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+  #effects { grid-column: 2 / 4; overflow-y: auto; padding: 22px 30px; background: var(--surface-1); display: none; }
+  body.fx #effects { display: block; } body.fx #map, body.fx #right, body.fx .tgt { display: none; }
+  #delays { grid-column: 2 / 4; overflow-y: auto; padding: 22px 30px; background: var(--surface-1); display: none; }
+  #delays h1 { font-size: 18px; } #delays .lede { color: var(--text-secondary); margin: 4px 0 14px; max-width: 900px; }
+  #dlLegend span { cursor: pointer; user-select: none; } #dlLegend span.off { opacity: .35; }
+  #dlTable td, #dlTable th { padding: 5px 8px; } #dlTable .mbar { display: inline-block; height: 8px; border-radius: 0 4px 4px 0; vertical-align: 0; }
+  #delays ol.method { max-width: 900px; padding-left: 20px; line-height: 1.55; } #delays ol.method li { margin-bottom: 6px; }
+  #dtTable td, #dtTable th { padding: 5px 8px; vertical-align: top; } #dtTable td.desc { color: var(--text-secondary); max-width: 330px; }
+  #dtTable tr.used td:first-child { font-weight: 700; }
+  #dlPlot text { font-size: 11px; fill: var(--text-secondary); }
+  #effects h1 { font-size: 18px; } #effects .lede { color: var(--text-secondary); margin: 4px 0 14px; max-width: 900px; }
+  #fxTable td, #fxTable th { padding: 5px 8px; } #fxTable td.desc { color: var(--text-secondary); }
+  .tile.wide { grid-column: span 2; }
+  .cmp3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .cbar { height: 6px; background: #e4e4e0; border-radius: 3px; margin-top: 5px; overflow: hidden; }
+  .cbar span { display: block; height: 100%; border-radius: 3px; }
+  .diffrow { font-size: 10px; }
+  #why { position: absolute; top: 10px; right: 10px; bottom: 10px; width: 430px; z-index: 1000; background: var(--surface-1);
+         border-radius: 10px; box-shadow: 0 2px 14px rgba(0,0,0,.25); overflow-y: auto; padding: 14px 16px; display: none; }
+  #why h3 { font-size: 15px; margin: 0 26px 2px 0; }
+  #why .x { position: absolute; top: 8px; right: 10px; border: 0; background: none; font-size: 20px; cursor: pointer; color: var(--text-secondary); }
+  #why .big { display: flex; gap: 10px; margin: 10px 0 4px; }
+  #why .big > div { flex: 1; background: var(--surface-2); border-radius: 8px; padding: 6px 8px; }
+  #why .big b { font-size: 18px; display: block; }
+  #why .eq { font: 11.5px/1.5 ui-monospace, Menlo, monospace; background: var(--surface-2); border-radius: 8px; padding: 8px 10px; white-space: pre-wrap; }
+  #why .same { font-size: 12px; color: var(--text-secondary); margin-top: 4px; }
+  #mapwrap { position: relative; } #mapwrap #map { height: 100%; }
+  body.fx #mapwrap { display: none; }
+  .stlab { background: none; border: 0; box-shadow: none; color: #3d3d3d; font-weight: 700; font-size: 12px;
+           text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff; }
+  .stlab::before { display: none; }
+  #stateTbl tbody tr.sel { background: #fff1e9; }
+  .bar { display: inline-block; height: 8px; border-radius: 0 4px 4px 0; background: var(--target); vertical-align: middle; }
+</style>
+</head>
+<body>
+<div id="app">
+  <aside>
+    <h1>Malaria hotspot targeting</h1>
+    <div class="sub" id="created"></div>
+    <div class="tabs" id="mainTabs"><button data-tab="map" class="on">Targeting</button><button data-tab="fx">Effects</button><button data-tab="delay">Delays</button></div>
+
+    <div class="tgt">
+    <h2>Model</h2>
+    <div id="modelPick"><label for="model">Model run</label><select id="model"></select></div>
+    <label for="year">Year</label><select id="year"></select>
+
+    <h2>Month</h2>
+    <select id="monthSel" aria-label="Month"></select>
+
+    <h2>Last month's cases</h2>
+    <select id="rtSel" aria-label="Last month's cases"></select>
+    <details class="note" id="rtDet"><summary style="cursor:pointer;font-weight:600">How this works</summary><div id="rtNote" style="margin-top:6px"></div></details>
+
+    <h2>Hotspot measure</h2>
+    <div class="seg" id="metric">
+      <button data-v="expected" class="on">Expected cases</button>
+      <button data-v="prob">P(≥ k cases)</button>
+    </div>
+    <div id="kwrap" style="display:none">
+      <label for="k">Hotspot threshold k (cases in the month)</label>
+      <input type="number" id="k" min="1" max="200" value="5">
+      <div class="note warn" id="knote" style="display:none">With k = 1 every locality has the same probability
+        (1 − zero-probability). The model's zero part is a single constant, so k must be 2 or more to tell localities apart.</div>
+    </div>
+
+    <div class="note" id="calibNote" style="display:none"></div>
+
+    <h2>Budget</h2>
+    <label for="budgetPct">Share of localities checked per month</label>
+    <select id="budgetPct"></select>
+    <label for="budget">Locality visits per month</label>
+    <div class="row"><input type="range" id="budgetR" min="1" max="1000" value="100"><input type="number" id="budget" min="0" value="100" style="max-width:80px"></div>
+    <label for="state">Restrict to state</label><select id="state"><option value="">All states</option></select>
+    <div class="note" id="method"></div>
+    <button class="action" id="export">Export plan for the year (CSV)</button>
+    </div>
+  </aside>
+
+  <div id="mapwrap"><div id="map"></div><div id="why"></div></div>
+
+  <div id="right">
+    <div class="tabs" id="viewTabs" style="margin-top:0"><button data-v="month" class="on">This month</button><button data-v="year">Whole year</button></div>
+    <h2 id="sumTitle" style="margin-top:10px">Plan</h2>
+    <div class="tiles" id="tiles"></div>
+    <h2 id="chartTitle">Observed cases reached, by month</h2>
+    <div class="note warn" id="insampleNote" style="display:none;margin:0 0 6px">In-sample: the model was fitted on this year, so the observed-case shares are optimistic. Use them to compare months, not as a forecast test.</div>
+    <div class="chartlegend"><span><i class="modelSw" style="background:var(--series-1)"></i><span class="modelLab">Model plan</span></span>
+      <span class="rawLeg" style="display:none"><i style="background:var(--series-1)"></i>Model without nowcast</span>
+      <span><i style="background:var(--baseline)"></i><span class="baseLab">Visit last month's highest</span></span></div>
+    <svg id="chart" width="398" height="186" role="img" aria-label="Share of observed cases in targeted localities by month"></svg>
+    <div id="mnWrap"><h2 id="mnTitle">Mining alerts by month</h2>
+    <table id="mnTbl"><thead><tr><th>Month detected</th><th class="n">Garimpo (solid)</th><th class="n">Legal (dashed)</th></tr></thead><tbody id="mnBody"></tbody></table>
+    <div class="sub" id="mnNote" style="margin:4px 0 12px"></div></div>
+    <h2 id="stTitle">Targeted by state</h2>
+    <table id="stateTbl"><thead><tr><th>State</th><th class="n">Localities</th><th class="n">Targeted</th><th class="n">% of state</th><th></th><th class="n" title="Observed cases in targeted localities, share of the state's cases this month">Obs. cases reached</th></tr></thead><tbody id="stBody"></tbody></table>
+    <h2 id="tblTitle">Targeted localities</h2>
+    <div id="tablewrap"><table><thead><tr>
+      <th>#</th><th>Locality</th><th>State</th><th class="n" title="Expected cases">Exp.</th><th class="n" id="thP">P(≥k)</th><th class="n" title="Observed cases (hold-out)">Obs.</th>
+    </tr></thead><tbody id="tbody"></tbody></table></div>
+  </div>
+<div id="delays">
+  <h1>Reporting delay</h1>
+  <div class="lede" id="dlLede"></div>
+  <div class="chartlegend" id="dlLegend"></div>
+  <svg id="dlPlot" role="img" aria-label="Share of cases entered by days since notification, by state"></svg>
+  <h2>By state</h2>
+  <table id="dlTable"><thead><tr><th>State</th><th class="n">Cases</th><th class="n">Median delay (days)</th><th class="n">90% entered by (days)</th>
+    <th class="n">In by day 10 of next month</th><th></th><th class="n">In by end of next month</th>
+    <th class="n" title="Municipalities (notifying) with 200+ cases: lowest and highest share in by day 10 of the next month">Range across municipalities</th></tr></thead><tbody></tbody></table>
+  <div class="note" id="dlNote" style="margin-top:12px;max-width:900px"></div>
+  <h2>Date columns in SIVEP-Malaria</h2>
+  <table id="dtTable"><thead><tr><th>Column</th><th>What it is</th><th class="n">Filled in</th>
+    <th class="n" title="Median days from the notification date (negative = before)">Median vs notification</th>
+    <th class="n">Same day as notification</th><th class="n">Years found</th><th>Use here</th></tr></thead><tbody></tbody></table>
+  <h2>Method, in brief</h2>
+  <ol class="method">
+    <li><b>Which cases.</b> Positive malaria exams in SIVEP-Malaria, leaving out cure-verification slides, placed in the month they were
+      notified and the locality where the person was infected. This reproduces the case counts the model was fitted on (98.9% of 2024
+      locality-months match exactly).</li>
+    <li><b>Delay.</b> For each case, the number of days from notification (<code>DT_NOTIF</code>) to being entered in the system
+      (<code>DT_DIGIT</code>). The curve above is the share of cases entered within each number of days.</li>
+    <li><b>Completeness of a recent month.</b> From months that are already complete, we learn, for each state, what share of a month's
+      cases is usually in by a given date. If we predict on the 10th, a state where 46% is usually in by then has about half its cases still to come.</li>
+    <li><b>Nowcast.</b> Last month's reported cases are scaled up by that share: 94 reported where 67% is usually in suggests about 140.
+      We draw the missing cases many times to keep the uncertainty, and share them among the state's localities in proportion to their
+      reported and recent cases.</li>
+    <li><b>Check.</b> Using only the cases entered by 10 October 2024, the nowcast put September 2024 at 11,354 cases; the final count was 11,394.
+      That is one date: it should be repeated over many months before relying on it.</li>
+  </ol>
+  <div class="note" style="max-width:900px"><b>Limits.</b> Delays are assumed to look like the recent past and to be the same across a state,
+    but some municipalities are much slower than others (table above). <code>DT_DIGIT</code> may be updated when a record is edited, which would
+    make delays look longer than they are; an older copy of the database would show the true delay.</div>
+</div>
+<div id="effects" style="display:none">
+  <h1>Effect estimates</h1>
+  <div class="lede">Incidence rate ratios (posterior median, 95% credible interval) from the fit behind each model run.
+    Covariates marked "per SD" are standardized, so the IRR is per one standard deviation. Case-history terms are per one-unit change in log(1 + cases),
+    roughly a 2.7-fold change in recent cases. Temperature, rainfall and El Niño enter as smooth curves, so they have no single IRR and aren't shown.</div>
+  <div class="chartlegend" id="fxLegend"></div>
+  <svg id="fxPlot" role="img" aria-label="Forest plot of incidence rate ratios by model"></svg>
+  <h2>Table</h2>
+  <table id="fxTable"><thead></thead><tbody></tbody></table>
+</div>
+</div>
+<div id="tip"></div>
+
+<script src="vendor/leaflet.js"></script>
+<script src="data/app_data.js"></script>
+<script src="data/states.js"></script>
+<script src="data/munis.js"></script>
+<script src="data/delays.js"></script>
+<script src="data/realtime.js"></script>
+<script src="data/mining.js"></script>
+<script>
+"use strict";
+const D = window.APP_DATA;
+if (!D) { document.body.innerHTML = '<div id="empty"><h1>No data</h1><p>Run <code>Rscript app/prepare_app_data.R "Label=path/to/holdout_YYYY"</code> to build app/data/app_data.js.</p></div>'; throw new Error("no data"); }
+const L_ = D.locs, N = L_.id.length;
+const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const SEQ = [1,2,3,4,5,6].map(i => getComputedStyle(document.documentElement).getPropertyValue("--seq-" + i).trim());
+const fmt = (x, d = 1) => x == null || isNaN(x) ? "–" : x >= 100 ? Math.round(x).toLocaleString() : x.toFixed(d);
+const pts = x => isNaN(x) ? "–" : (x >= 0 ? "+" : "−") + Math.abs(100 * x).toFixed(1) + " pts";
+const signed = x => (x >= 0 ? "+" : "−") + Math.abs(Math.round(x)).toLocaleString();
+const pct = x => isNaN(x) ? "–" : (100 * x).toFixed(1) + "%";
+const $ = id => document.getElementById(id);
+
+const S = { rt: 10, view: "month", model: 0, year: null, month: 1, metric: "expected", k: 5, budget: 100, state: "" };
+
+// ---------- hurdle NB (INLA zeroinflatednbinomial0) ----------
+function hurdleMean(mu, s, p0) { return (1 - p0) * mu / -Math.expm1(-s * Math.log1p(mu / s)); }
+function probAtLeast(mu, k, s, p0) {          // P(Y >= k) for the hurdle NB
+  if (k <= 0) return 1;
+  const q = s / (s + mu), r = mu / (s + mu), pos = -Math.expm1(s * Math.log(q));   // 1 - f(0)
+  let f = Math.exp(s * Math.log(q)), cum = 0;
+  for (let y = 1; y < k; y++) { f *= (y - 1 + s) / y * r; cum += f; }
+  return (1 - p0) * Math.max(0, 1 - cum / pos);
+}
+
+// ---------- state ----------
+function model() { return D.models[S.model]; }
+function yearData() { return model().years[S.year]; }
+// ---------- last month's cases as known when targeting ----------
+// S.rt = 0: final counts (hindsight). S.rt = d: cases entered by day d of the month being targeted, plus the
+// nowcast (per state: missing ≈ (reported + 0.5)(1 − F)/F with F the share usually in by day d, shared out to
+// localities in proportion to reported + 0.5 × their 12-month mean). The model's case-history terms
+// (cases last month, 12-month mean, no cases last month) are updated with these counts; everything else is unchanged.
+const RT = window.REALTIME;
+let rtCache = {};
+function rtInputs() {
+  // real time: every model input as known on the planning day (app/prepare_realtime_data.R precomputes the
+  // change in log(mu) from replacing the final inputs: cases + nowcast, yearly maps, published alerts)
+  const y = yearData(), key = [S.model, S.year, S.rt].join("|");
+  if (rtCache.key === key) return rtCache;
+  const mu = Float64Array.from(y.mu, v => v ?? NaN), lag = Float64Array.from(y.lag1, v => v ?? NaN);
+  const ok = S.rt > 0 && RT && String(RT.year) === String(S.year) && model().contrib;
+  if (!ok) { rtCache = { key, mu, lag, live: false }; return rtCache; }
+  const muRaw = mu.slice(), nc = lag.slice(), rep = new Float64Array(mu.length).fill(NaN);
+  for (let j = 0; j < mu.length; j++) {
+    if (RT.dnc[j] == null) continue;
+    muRaw[j] = mu[j] * Math.exp(RT.draw[j]); mu[j] *= Math.exp(RT.dnc[j]);
+    nc[j] = RT.lag_nc[j]; rep[j] = RT.lag_rep[j];
+  }
+  rtCache = { key, mu, muRaw, lag: nc, reported: rep, final: lag, live: true };
+  return rtCache;
+}
+// cases the plans are scored on. Real time: cases notified from the planning day (the 10th) to the 9th of the
+// next month, at each locality (window m starts in month m). Hindsight: the calendar month's cases.
+let obsCache = {};
+function obsCases() {
+  const R = rtInputs(), y = yearData();
+  if (!R.live || !RT.window) return y.cases;
+  if (obsCache.key === R.key) return obsCache.a;
+  const a = y.cases.map(v => v == null ? null : 0);
+  RT.window.j.forEach((j, k) => { if (a[j] != null) a[j] = RT.window.n[k]; });
+  obsCache = { key: R.key, a }; return a;
+}
+const windowed = () => rtInputs().live && !!(RT && RT.window);
+const winLab = m => windowed() ? `${MONTHS[m]} ${RT.window.start_day} – ${MONTHS[(m + 1) % 12]} ${RT.window.start_day - 1}` : MONTHS[m];
+let cache = {};      // expected + score arrays for the current model/year/metric/k
+function arrays() {
+  const key = [S.model, S.year, S.metric, S.k, S.rt].join("|");
+  if (cache.key === key) return cache;
+  const m = model(), y = { mu: rtInputs().mu }, len = N * 12;
+  const exp = new Float64Array(len), score = new Float64Array(len);
+  for (let i = 0; i < len; i++) {
+    const mu = y.mu[i];
+    if (isNaN(mu)) { exp[i] = NaN; score[i] = NaN; continue; }
+    exp[i] = hurdleMean(mu, m.size, m.p0);
+    score[i] = S.metric === "expected" ? exp[i] : probAtLeast(mu, S.k, m.size, m.p0);
+  }
+  // colour breaks from the whole year, so months are comparable
+  const vals = Array.from(score).filter(v => !isNaN(v)).sort((a, b) => a - b);
+  const qs = [0.5, 0.75, 0.9, 0.97, 0.99].map(p => vals[Math.floor(p * (vals.length - 1))]);
+  // the same model given last month's counts as they stand (no nowcast), for comparison
+  let expRaw = null, scoreRaw = null;
+  const R = rtInputs();
+  if (R.live) {
+    expRaw = new Float64Array(len); scoreRaw = new Float64Array(len);
+    for (let i = 0; i < len; i++) { const mu = R.muRaw[i];
+      if (isNaN(mu)) { expRaw[i] = scoreRaw[i] = NaN; continue; }
+      expRaw[i] = hurdleMean(mu, m.size, m.p0);
+      scoreRaw[i] = S.metric === "expected" ? expRaw[i] : probAtLeast(mu, S.k, m.size, m.p0); }
+  }
+  cache = { key, exp, score, expRaw, scoreRaw, breaks: qs };
+  return cache;
+}
+const inState = i => !S.state || L_.state[i] === S.state;
+
+// Optimal plan. Each visit costs the same, so the top-B localities by score maximise the
+// expected cases (or expected hotspots) reached: per month, or over all locality-months of the year.
+function plan() {
+  const { score, exp, scoreRaw, expRaw } = arrays(), B = Math.max(0, Math.floor(S.budget));
+  const chosen = Array.from({ length: 12 }, () => []);
+  const cand = [];
+  for (let i = 0; i < N; i++) if (inState(i)) for (let m = 0; m < 12; m++) {
+    const j = i * 12 + m; if (!isNaN(score[j])) cand.push(j);
+  }
+  const cmp = (a, b) => score[b] - score[a] || exp[b] - exp[a];
+  const byM = Array.from({ length: 12 }, () => []);
+  for (const j of cand) byM[j % 12].push(j);
+  byM.forEach((a, m) => { a.sort(cmp); chosen[m] = a.slice(0, B); });
+  const chosenRaw = scoreRaw ? byM.map(a => a.slice().sort((p, q) => scoreRaw[q] - scoreRaw[p] || expRaw[q] - expRaw[p]).slice(0, B)) : null;
+  chosen.forEach(a => a.sort(cmp));
+  // comparison: visit last month's highest-case localities (same visits each month as the plan)
+  // the simple rule ranks by last month's cases as known at planning time (no nowcast): reported by day d
+  const R = rtInputs(), lagNow = R.live ? R.final.map((v, j) => isNaN(R.reported[j]) ? v : R.reported[j]) : R.lag;
+  const y = yearData(), lagRank = Array.from({ length: 12 }, () => []);
+  for (const j of cand) lagRank[j % 12].push(j);
+  const baseline = lagRank.map((a, m) => {
+    a.sort((p, q) => (isNaN(lagNow[q]) ? -1 : lagNow[q]) - (isNaN(lagNow[p]) ? -1 : lagNow[p]) || exp[q] - exp[p]);
+    return a.slice(0, chosen[m].length);
+  });
+  const oc = obsCases();
+  const oracle = lagRank.map((a, m) => a.slice().sort((p, q) => (oc[q] ?? -1) - (oc[p] ?? -1)).slice(0, chosen[m].length));
+  return { chosen, chosenRaw, baseline, oracle, cand };
+}
+
+// ---------- map ----------
+const map = L.map("map", { preferCanvas: true, zoomControl: true }).setView([-5, -58], 5);
+L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
+  attribution: "Tiles © Esri — Esri, DeLorme, NAVTEQ", maxZoom: 16 }).addTo(map);
+const renderer = L.canvas({ padding: 0.3 });
+map.createPane("targets"); map.getPane("targets").style.zIndex = 450;
+const tRenderer = L.canvas({ pane: "targets", padding: 0.3 });
+const markers = [];
+for (let i = 0; i < N; i++) {
+  const c = L.circleMarker([L_.lat[i], L_.lon[i]], { renderer, radius: 3, weight: 0, fillOpacity: 0.85 });
+  c._i = i;
+  c.on("mouseover", e => showTip(e.originalEvent, tipHtml(i)));
+  c.on("mouseout", hideTip);
+  c.on("click", () => openWhy(i));
+  markers.push(c);
+}
+const baseLayer = L.layerGroup(markers).addTo(map);
+// municipality outlines: own pane between the basemap (200) and the points (400), so they sit underneath
+map.createPane("munis"); map.getPane("munis").style.zIndex = 350; map.getPane("munis").style.pointerEvents = "none";
+if (window.MUNIS) L.geoJSON(window.MUNIS, { pane: "munis", interactive: false, filter: f => /Polygon/.test(f.geometry?.type),
+  renderer: L.svg({ pane: "munis", padding: 0.5 }),
+  style: () => ({ color: "#8f8f8a", weight: 0.5, opacity: 0.55, fill: false }) }).addTo(map);
+map.createPane("states"); map.getPane("states").style.zIndex = 440; map.getPane("states").style.pointerEvents = "none";
+const stateLayer = window.STATES ? L.geoJSON(window.STATES, { pane: "states", interactive: false,
+  style: () => ({ color: "#3d3d3d", weight: 1.2, opacity: 0.8, fill: false }) }).addTo(map) : null;
+const stateBounds = {};
+if (stateLayer) stateLayer.eachLayer(l => {
+  const nm = l.feature.properties.name_state; stateBounds[nm] = l.getBounds();
+  L.tooltip({ permanent: true, direction: "center", className: "stlab", pane: "states" })
+    .setLatLng(l.getBounds().getCenter()).setContent(l.feature.properties.abbrev_state).addTo(map);
+});
+function styleStates() {
+  if (stateLayer) stateLayer.setStyle(f => f.properties.name_state === S.state
+    ? { color: "#191919", weight: 2.5, opacity: 1 } : { color: "#3d3d3d", weight: 1.2, opacity: S.state ? 0.4 : 0.8 });
+}
+let targetLayer = L.layerGroup().addTo(map), mineLayer = L.layerGroup().addTo(map);
+const MINE = "#1a8f4a";
+
+// radius = the 2 km buffer at the current zoom (never under 2.5 px, so points stay visible zoomed out)
+function bufferPx(lat) { return D.buffer_km * 1000 / (40075016.686 * Math.cos(lat * Math.PI / 180) / Math.pow(2, map.getZoom() + 8)); }
+function resize() {
+  for (const c of markers) c.setRadius(Math.max(2.5, bufferPx(L_.lat[c._i])));
+  targetLayer.eachLayer(c => c.setRadius(Math.max(5, bufferPx(L_.lat[c._i]) + 2)));
+}
+map.on("zoomend", resize);
+
+const legend = L.control({ position: "bottomleft" });
+legend.onAdd = () => L.DomUtil.create("div", "legend");
+legend.addTo(map);
+
+function colorFor(v, br) {
+  if (isNaN(v)) return null;
+  let b = 0; while (b < br.length && v > br[b]) b++;
+  return SEQ[b];
+}
+
+// ---------- tooltip ----------
+const tip = $("tip");
+function showTip(ev, html) { tip.innerHTML = html; tip.style.display = "block";
+  tip.style.left = (ev.clientX + 14) + "px"; tip.style.top = (ev.clientY + 10) + "px"; }
+function hideTip() { tip.style.display = "none"; }
+const colModel = () => rtInputs().live ? "#0e3d7e" : getVar("--series-1");   // navy = model + nowcast; blue = model alone
+const rawLab = "Model without nowcast";
+const modelLab = () => rtInputs().live ? "Model + nowcast" : "Model plan";
+const dayTxt = () => `the ${S.rt}${[, "st", "nd", "rd"][S.rt % 10 * (Math.floor(S.rt / 10) !== 1)] || "th"}`;
+const baseLab = () => rtInputs().live ? `Last month's highest, as known on ${dayTxt()}` : "Last month's highest";
+function lastMonthTxt(j) {
+  const R = rtInputs(), f = R.final[j] ?? yearData().lag1[j];
+  if (!R.live || isNaN(R.reported[j])) return `${yearData().lag1[j] ?? "–"}`;
+  return `${R.reported[j]} entered by ${dayTxt()}, nowcast ${fmt(R.lag[j], 1)} (final ${f})`;
+}
+function tipHtml(i) {
+  const { exp } = arrays(), m = model(), y = yearData(), j = i * 12 + (S.month - 1), R = rtInputs(), mu = R.mu[j];
+  const rank = current.rankOf.get(j);
+  return `<b>${L_.name[i]}</b><br>${L_.state[i]} · municipality ${L_.mun[i]} · id ${L_.id[i]}<br>` +
+    `${MONTHS[S.month - 1]} ${S.year}: expected ${fmt(exp[j], 2)} cases` +
+    (!isNaN(mu) ? `<br>P(≥${S.k} cases) ${pct(probAtLeast(mu, S.k, m.size, m.p0))}` : "") +
+    (obsCases()[j] != null ? `<br>Observed ${obsCases()[j]}${windowed() ? " (" + winLab(S.month - 1) + ")" : ""} · last month ${lastMonthTxt(j)}` : "") +
+    (rank ? `<br><b style="color:#f8a77d">Targeted: rank ${rank}</b>` : "") + `<br><span style="color:#bbb">Click for why</span>`;
+}
+
+// ---------- render ----------
+let current = { rankOf: new Map() };
+function render() {
+  const { exp, score, breaks } = arrays(), P = plan(), y = { ...yearData(), cases: obsCases() }, mi = S.month - 1;
+  current.rankOf = new Map(P.chosen[mi].map((j, r) => [j, r + 1]));
+
+  for (const c of markers) {
+    const i = c._i, j = i * 12 + mi, col = colorFor(score[j], breaks);
+    if (!col || !inState(i)) c.setStyle({ fillOpacity: 0, opacity: 0, interactive: false });
+    else c.setStyle({ fillColor: col, fillOpacity: 0.85 });
+  }
+  map.removeLayer(targetLayer);
+  targetLayer = L.layerGroup(P.chosen[mi].map(j => {
+    const i = Math.floor(j / 12);
+    const c = L.circleMarker([L_.lat[i], L_.lon[i]], { renderer: tRenderer, radius: 5, color: getVar("--target"),
+      weight: 2.5, fill: false });
+    c._i = i;
+    c.on("mouseover", e => showTip(e.originalEvent, tipHtml(i))); c.on("mouseout", hideTip);
+    c.on("click", () => openWhy(i));
+    return c;
+  })).addTo(map);
+  { const ok = window.MINING && String(MINING.year) === String(S.year), cnt = {};
+    if (ok) MINING.i.forEach((i, k) => { if (!inState(i)) return; const c = cnt[MINING.m[k]] ||= [0, 0]; c[MINING.ill[k] ? 0 : 1]++; });
+    const tot = [0, 0]; for (const c of Object.values(cnt)) { tot[0] += c[0]; tot[1] += c[1]; }
+    $("mnTitle").textContent = `Mining alerts by month · ${S.year}${S.state ? " · " + S.state : ""}`;
+    $("mnBody").innerHTML = !ok ? `<tr><td colspan="3" class="sub">No mining alerts loaded for ${S.year}</td></tr>` :
+      MONTHS.map((nm, m) => { const c = cnt[m + 1] || [0, 0];
+        return `<tr class="${m + 1 === S.month ? "sel" : ""}"><td>${nm}</td><td class="n">${c[0]}</td><td class="n">${c[1]}</td></tr>`; }).join("") +
+      `<tr><td><b>Total</b></td><td class="n"><b>${tot[0]}</b></td><td class="n"><b>${tot[1]}</b></td></tr>`;
+    $("mnWrap").style.display = S.view === "year" ? "" : "none";
+    $("mnNote").textContent = "Localities whose 2 km buffer touches a mining clearing detected that calendar month (MapBiomas Alerta). Few in the rainy season: clouds hide clearings.";
+  }
+  map.removeLayer(mineLayer); mineLayer = L.layerGroup();
+  if (window.MINING && String(MINING.year) === String(S.year)) MINING.i.forEach((i, k) => {
+    if (MINING.m[k] !== S.month || !inState(i)) return;
+    const ill = MINING.ill[k] === 1;
+    const c = L.circleMarker([L_.lat[i], L_.lon[i]], { renderer: tRenderer, radius: 9, color: MINE, weight: 2,
+      dashArray: ill ? null : "3 3", fill: false });
+    c.on("mouseover", e => showTip(e.originalEvent, `<b>${L_.name[i]}</b> · ${L_.state[i]}<br>${ill ? "Illegal mining (garimpo)" : "Legal mining"}: ` +
+      `${MINING.n[k]} alert${MINING.n[k] > 1 ? "s" : ""}, ${MINING.ha[k]} ha (whole alert area) detected ${MONTHS[S.month - 1]} ${S.year}<br>First published ${MINING.pub[k]}`));
+    c.on("mouseout", hideTip); c.addTo(mineLayer);
+  });
+  mineLayer.addTo(map);
+  resize();
+
+  // legend
+  const lab = S.metric === "expected" ? "Expected cases" : `P(≥ ${S.k} cases)`;
+  const f = v => S.metric === "expected" ? fmt(v, 2) : pct(v);
+  const edges = [null, ...breaks, null];
+  legend.getContainer().innerHTML = `<b>${lab}, ${MONTHS[mi]} ${S.year}</b><br>` +
+    SEQ.map((c, b) => `<i style="background:${c}"></i>${edges[b] == null ? "≤ " + f(edges[b + 1]) : edges[b + 1] == null ? "> " + f(edges[b]) : f(edges[b]) + " – " + f(edges[b + 1])}`).reverse().join("<br>") +
+    `<br><i style="border:2.5px solid ${getVar("--target")};background:none;width:12px;height:12px;box-sizing:border-box"></i>Targeted this month` +
+    (window.MINING && String(MINING.year) === String(S.year) ? `<br><i style="border:2px solid ${MINE};background:none;width:12px;height:12px;border-radius:50%;box-sizing:border-box"></i>Illegal mining (garimpo) alert` +
+      `<br><i style="border:2px dashed ${MINE};background:none;width:12px;height:12px;border-radius:50%;box-sizing:border-box"></i>Legal mining alert` +
+      `<br><span class="sub">Mining: new clearing detected this month within the 2 km buffer (MapBiomas Alerta, by detection date).</span>` : "") +
+    `<br><span class="sub">Circles = ${D.buffer_km} km buffer (min. size when zoomed out). Colour classes: year percentiles 50/75/90/97/99.</span>`;
+
+  // summary tiles
+  const sum = (js, a) => js.reduce((t, j) => t + (a[j] ?? 0), 0);
+  const allM = P.cand.filter(j => j % 12 === mi);
+  const hasObs = y.cases.some(v => v != null);
+  const obsM = sum(P.chosen[mi], y.cases), obsAll = sum(allM, y.cases);
+  const obsB = sum(P.baseline[mi], y.cases), obsO = sum(P.oracle[mi], y.cases);
+  const yr = { obs: 0, obsAll: 0, base: 0, orac: 0, visits: 0, raw: 0 };
+  const skip = m => false;
+  for (let m = 0; m < 12; m++) { if (skip(m)) continue;
+    yr.visits += P.chosen[m].length; yr.obs += sum(P.chosen[m], y.cases);
+    yr.base += sum(P.baseline[m], y.cases); yr.orac += sum(P.oracle[m], y.cases);
+    if (P.chosenRaw) yr.raw += sum(P.chosenRaw[m], y.cases);
+  }
+  for (const j of P.cand) if (!skip(j % 12)) yr.obsAll += y.cases[j] ?? 0;
+  const isYr = S.view === "year";
+  $("sumTitle").textContent = `Plan · ${isYr ? "all of " + S.year : (windowed() ? "visits " + winLab(mi) + ", " + S.year : MONTHS[mi] + " " + S.year)}${S.state ? " · " + S.state : ""}`;
+  const tile = (v, k, cls = "") => `<div class="tile ${cls}"><div class="v">${v}</div><div class="k">${k}</div></div>`;
+  const V = isYr
+    ? { visits: yr.visits, of: `visits over the year (${P.chosen[mi].length.toLocaleString()} a month${skip(0) ? ", February–December" : ""})`,
+        obs: yr.obs, all: yr.obsAll, base: yr.base, orac: yr.orac, raw: yr.raw, when: skip(0) ? "February–December" : "over the year" }
+    : { visits: P.chosen[mi].length, of: `visits: ${pct(P.chosen[mi].length / allM.length)} of ${allM.length.toLocaleString()} localities`,
+        obs: obsM, all: obsAll, base: obsB, orac: obsO, raw: P.chosenRaw ? sum(P.chosenRaw[mi], y.cases) : null, when: windowed() ? "in this window" : "this month" };
+  $("tiles").innerHTML =
+    tile(V.visits.toLocaleString(), V.of, "wide") +
+    (hasObs ? `<div class="tile wide"><div class="k" style="margin-bottom:6px">Share of observed cases reached ${V.when} (${V.all.toLocaleString()} cases)</div><div class="cmp3" style="grid-template-columns:repeat(${P.chosenRaw ? 4 : 3},1fr)">` +
+              [[modelLab(), V.obs, colModel()], ...(P.chosenRaw ? [[rawLab, V.raw, getVar("--series-1")]] : []),
+               [baseLab(), V.base, getVar("--baseline")], ["Best possible", V.orac, "#191919"]]
+                .map(([lab, v, col]) => `<div><div class="v">${pct(v / V.all)}</div><div class="k">${lab}</div>` +
+                  `<div class="cbar"><span style="width:${(100 * v / V.all).toFixed(1)}%;background:${col}"></span></div></div>`).join("") +
+              `</div><div class="k" style="margin-top:6px">Best possible = visiting where cases turned out to be, with hindsight</div></div>` +
+              tile(`${pts(V.obs / V.all - V.base / V.all)}`, `percentage points of cases reached (${pct(V.obs / V.all)} − ${pct(V.base / V.all)}): ${modelLab().toLowerCase()} (${P.chosenRaw ? "navy" : "blue"}) minus ${baseLab().toLowerCase()} (grey) ${V.when}: ${signed(V.obs - V.base)} cases` +
+                (P.chosenRaw ? `<br>of which the nowcast adds <b>${pts(V.obs / V.all - V.raw / V.all)}</b> (model + nowcast vs model without nowcast) and the model ${pts(V.raw / V.all - V.base / V.all)}` : ""), "wide")
+            : tile("–", "no observed cases in this run"));
+  document.querySelectorAll(".modelLab").forEach(el => el.textContent = modelLab());
+  document.querySelectorAll(".modelSw").forEach(el => el.style.background = colModel());
+  document.querySelectorAll(".rawLeg").forEach(el => el.style.display = rtInputs().live ? "" : "none");
+  document.querySelectorAll(".baseLab").forEach(el => el.textContent = "Visit " + baseLab().charAt(0).toLowerCase() + baseLab().slice(1));
+  document.querySelectorAll("#viewTabs button").forEach(b => b.classList.toggle("on", b.dataset.v === S.view));
+
+  const ins = !!(model().insample || {})[S.year];
+  if (hasObs) {
+    let te = 0, to = 0; for (const j of P.cand) { te += exp[j]; to += yearData().cases[j] ?? 0; }
+    $("calibNote").style.display = "block";
+    $("calibNote").innerHTML = `Calibration: this model predicts <b>${pct(te / to)}</b> of the cases observed in ${S.year} (${fmt(te)} vs ${to.toLocaleString()}). ` +
+      `It spreads risk too evenly (the zero-probability is one constant), so read expected cases and probabilities as a ranking, not as forecast counts.`;
+  }
+  $("insampleNote").style.display = ins ? "block" : "none";
+  $("chartTitle").textContent = `Observed cases reached, by ${windowed() ? "planning window (10th to 9th)" : "month"}${ins ? " (in-sample)" : " (hold-out)"}`;
+  [...$("monthSel").options].forEach((o, k) => o.textContent = windowed() ? `${FULL[k]} 10 – ${FULL[(k + 1) % 12]} 9` : FULL[k]);
+  drawChart(P, y, sum, hasObs);
+
+  // per-state table: localities targeted this month, out of that state's localities
+  styleStates();
+  const st = {};
+  for (const j of allM) { const n = L_.state[Math.floor(j / 12)];
+    (st[n] ||= { n: 0, t: 0, obs: 0, obsT: 0 }).n++; st[n].obs += y.cases[j] ?? 0; }
+  for (const j of P.chosen[mi]) { const r = st[L_.state[Math.floor(j / 12)]]; r.t++; r.obsT += y.cases[j] ?? 0; }
+  const rowsS = Object.entries(st).sort((a, b) => b[1].t - a[1].t || b[1].n - a[1].n);
+  const maxShare = Math.max(1e-9, ...rowsS.map(([, r]) => r.t / r.n));
+  $("stTitle").textContent = `Targeted by state · ${winLab(mi)}`;
+  $("stBody").innerHTML = rowsS.map(([nm, r]) =>
+    `<tr data-st="${nm}" class="${nm === S.state ? "sel" : ""}"><td>${nm}</td><td class="n">${r.n.toLocaleString()}</td><td class="n"><b>${r.t}</b></td>` +
+    `<td class="n">${pct(r.t / r.n)}</td><td style="width:60px"><span class="bar" style="width:${Math.round(56 * (r.t / r.n) / maxShare)}px"></span></td>` +
+    `<td class="n">${hasObs && r.obs ? pct(r.obsT / r.obs) : "–"}</td></tr>`).join("") +
+    `<tr><td><b>Total</b></td><td class="n">${allM.length.toLocaleString()}</td><td class="n"><b>${P.chosen[mi].length}</b></td><td class="n">${pct(P.chosen[mi].length / allM.length)}</td><td></td><td class="n">${hasObs ? pct(obsM / obsAll) : "–"}</td></tr>`;
+
+  // table
+  const m = model();
+  $("thP").textContent = `P(≥${S.k})`;
+  $("tblTitle").textContent = `Targeted localities · ${winLab(mi)} (${P.chosen[mi].length})`;
+  $("tbody").innerHTML = P.chosen[mi].slice(0, 500).map((j, r) => {
+    const i = Math.floor(j / 12);
+    return `<tr data-i="${i}"><td>${r + 1}</td><td class="name" title="${L_.name[i]}">${L_.name[i]}</td><td>${L_.state[i]}</td><td class="n">${fmt(exp[j], 1)}</td>` +
+      `<td class="n">${pct(probAtLeast(rtInputs().mu[j], S.k, m.size, m.p0))}</td><td class="n">${y.cases[j] ?? "–"}</td></tr>`;
+  }).join("") + (P.chosen[mi].length > 500 ? `<tr><td colspan="6" class="sub">… first 500 shown; export for the full list</td></tr>` : "");
+
+  if (whyI != null) openWhy(whyI);
+  const F = RT && S.rt ? RT.entered_share : null;
+  $("rtNote").innerHTML = !RT ? "No entry-date data loaded (app/prepare_realtime_data.R): final counts only."
+    : S.rt === 0 ? "Uses last month's final counts, entered weeks later: what you would <b>not</b> have when planning. For comparison only."
+    : `Plans as if made on the ${S.rt === 1 ? "1st" : S.rt + "th"} of each month, for visits until the ${S.rt - 1}th of the next; scored on the cases notified in that window. Every model input is as known on that day. Last month's cases: only part are entered (on average Amazonas ${pct(F["Amazonas"] ?? 1)}, Pará ${pct(F["Pará"] ?? 1)}, Roraima ${pct(F["Roraima"] ?? 1)}). ` +
+      `<b>Model + nowcast</b>: the nowcast fills in the missing cases, then the model ranks localities with those counts and its other inputs. <b>Last month's highest</b>: those counts as they stand. The nowcast's entry delays are learnt from ${RT.completeness_from}. ` +
+      `The months before last are also as entered by then. Forest area, edge and population: ${RT.year - 1} maps. Deforestation: MapBiomas Alerta alerts published by then. Climate: last month's ERA5-Land, out by about the 8th. ` +
+      `The fitted model itself is unchanged (in-sample).`;
+  $("knote").style.display = S.metric === "prob" && S.k <= 1 ? "block" : "none";
+  $("method").innerHTML = `Each month the <b>${S.budget}</b> localities with the highest ${S.metric === "expected" ? "expected cases" : `chance of ≥ ${S.k} cases`} are visited. With equal cost per visit this is the optimal plan: no other choice of ${S.budget} localities reaches more ${S.metric === "expected" ? "expected cases" : "expected hotspots"}.`;
+}
+
+function drawChart(P, y, sum, hasObs) {
+  const svg = $("chart"), W = 398, H = 186, ml = 34, mb = 36, mt = 8, iw = W - ml - 4, ih = H - mt - mb;
+  if (!hasObs) { svg.innerHTML = `<text x="8" y="20" font-size="12" fill="#666">No observed cases in this run.</text>`; return; }
+  const rows = [];
+  for (let m = 0; m < 12; m++) {
+    const all = P.cand.filter(j => j % 12 === m), tot = sum(all, y.cases) || NaN;
+    rows.push({ m, plan: sum(P.chosen[m], y.cases) / tot, base: sum(P.baseline[m], y.cases) / tot, n: P.chosen[m].length, tot,
+                raw: P.chosenRaw ? sum(P.chosenRaw[m], y.cases) / tot : NaN });
+  }
+  const live = !!P.chosenRaw, months = rows;
+  const nb = live ? 3 : 2, nM = months.length;
+  const max = Math.max(0.1, ...months.flatMap(r => [r.plan, r.base, r.raw]).filter(v => !isNaN(v)));
+  const top = Math.ceil(max * 10) / 10, sy = v => mt + ih - (v / top) * ih, bw = iw / nM;
+  let s = "";
+  const step = top <= 0.2 ? 0.05 : top <= 0.6 ? 0.1 : 0.2;
+  for (let v = 0; v <= top + 1e-9; v += step) {
+    s += `<line x1="${ml}" x2="${W - 4}" y1="${sy(v)}" y2="${sy(v)}" stroke="#ececec"/><text x="${ml - 4}" y="${sy(v) + 4}" font-size="10" fill="#666" text-anchor="end">${Math.round(v * 100)}%</text>`; }
+  const bar = (x, v, col) => {
+    if (isNaN(v) || v <= 0) return "";
+    const h = ih * v / top, r = Math.min(4, h);
+    const w = (bw - 3) / nb - 1;
+    return `<path d="M${x},${mt + ih} v${-(h - r)} q0,${-r} ${r},${-r} h${w - 2 * r} q${r},0 ${r},${r} v${h - r} z" fill="${col}"/>`;
+  };
+  months.forEach((r, k) => {
+    const x0 = ml + k * bw + 1.5, w = (bw - 3) / nb;
+    s += bar(x0, r.plan, colModel()) + (live ? bar(x0 + w, r.raw, getVar("--series-1")) : "") + bar(x0 + (nb - 1) * w, r.base, getVar("--baseline"));
+    const dd = r.plan - r.base, cx = ml + k * bw + bw / 2;
+    if (!isNaN(dd)) s += `<text x="${cx}" y="${H - 4}" font-size="9.5" fill="#191919" text-anchor="middle">${(dd >= 0 ? "+" : "−") + Math.abs(100 * dd).toFixed(1)}</text>`;
+    s += `<text x="${cx}" y="${H - 20}" font-size="10" fill="${r.m === S.month - 1 ? "#191919" : "#666"}" font-weight="${r.m === S.month - 1 ? 700 : 400}" text-anchor="middle">${MONTHS[r.m][0]}</text>`;
+    s += `<rect x="${ml + k * bw}" y="${mt}" width="${bw}" height="${ih + mb}" fill="transparent" data-m="${r.m}"/>`;
+  });
+  s += `<line x1="${ml}" x2="${W - 4}" y1="${mt + ih}" y2="${mt + ih}" stroke="#bbb"/>`;
+  s += `<text x="${ml - 4}" y="${H - 4}" font-size="9.5" fill="#666" text-anchor="end"><title>Difference in percentage points: ${modelLab()} minus ${baseLab()}</title>Δ pts</text>`;
+  svg.innerHTML = s;
+  svg.querySelectorAll("rect[data-m]").forEach(el => {
+    const r = rows[+el.dataset.m];
+    el.addEventListener("mousemove", e => showTip(e, `<b>${winLab(r.m)}, ${S.year}</b> · ${r.n} visits` +
+      `<br>${modelLab()}: ${pct(r.plan)}` + (live ? `<br>${rawLab}: ${pct(r.raw)}` : "") + `<br>${baseLab()}: ${pct(r.base)}<br>Difference: ${pts(r.plan - r.base)}<br>Observed cases: ${isNaN(r.tot) ? "0" : r.tot.toLocaleString()}`));
+    el.addEventListener("mouseleave", hideTip);
+    el.addEventListener("click", () => { S.month = r.m + 1; syncMonths(); render(); });
+  });
+}
+function getVar(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+
+// ---------- export ----------
+$("export").addEventListener("click", () => {
+  const { exp } = arrays(), P = plan(), y = yearData(), m = model();
+  const lines = ["model,year,month,rank,unique_id,locality,municipality_ibge,state,lat,lon,expected_cases,p_at_least_k,k,observed_cases,cases_last_month"];
+  P.chosen.forEach((js, mi) => js.forEach((j, r) => {
+    const i = Math.floor(j / 12);
+    lines.push([m.label, S.year, mi + 1, r + 1, L_.id[i], `"${String(L_.name[i]).replace(/"/g, '""')}"`, L_.mun[i], L_.state[i],
+      L_.lat[i], L_.lon[i], exp[j].toFixed(3), probAtLeast(rtInputs().mu[j], S.k, m.size, m.p0).toFixed(4), S.k, y.cases[j] ?? "", isNaN(rtInputs().lag[j]) ? "" : rtInputs().lag[j].toFixed(2)].join(","));
+  }));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
+  a.download = `targeting_plan_${m.label.replace(/\W+/g, "_")}_${S.year}_${S.budget}${S.state ? "_" + S.state : ""}.csv`;
+  a.click();
+});
+
+// ---------- controls ----------
+$("created").textContent = `Data built ${D.created} · ${N.toLocaleString()} localities`;
+D.models.forEach((m, i) => $("model").add(new Option(m.label, i)));
+if (D.models.length < 2) $("modelPick").innerHTML = `<div class="sub" style="margin-top:6px">${D.models[0].label}</div>`;
+function fillYears() {
+  const ys = Object.keys(model().years).sort();
+  $("year").innerHTML = ""; ys.forEach(y => $("year").add(new Option(y, y)));
+  if (!ys.includes(S.year)) S.year = ys[ys.length - 1];
+  $("year").value = S.year;
+}
+[...new Set(L_.state)].sort().forEach(s => $("state").add(new Option(s, s)));
+const FULL = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+FULL.forEach((mn, i) => $("monthSel").add(new Option(mn, i + 1)));
+$("monthSel").onchange = e => { S.month = +e.target.value; render(); };
+if (RT) RT.days.forEach(d => $("rtSel").add(new Option(`Plan on the ${d}th, with nowcast`, d)));
+$("rtSel").add(new Option("Final counts (hindsight)", 0));
+$("rtSel").value = RT ? S.rt : 0; if (!RT) S.rt = 0;
+$("rtSel").onchange = e => { S.rt = +e.target.value; render(); };
+function syncMonths() { $("monthSel").value = S.month; }
+function seg(id, key, after) {
+  $(id).querySelectorAll("button").forEach(b => b.onclick = () => {
+    $(id).querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
+    S[key] = b.dataset.v; if (after) after(); render(); });
+}
+seg("metric", "metric", () => $("kwrap").style.display = S.metric === "prob" ? "block" : "none");
+if ($("model")) $("model").onchange = e => { S.model = +e.target.value; fillYears(); render(); };
+$("year").onchange = e => { S.year = e.target.value; render(); };
+$("state").onchange = e => { S.state = e.target.value;
+  if (S.state && stateBounds[S.state]) map.fitBounds(stateBounds[S.state], { padding: [20, 20] });
+  if ($("budgetPct").value) setBudget(Math.round(+$("budgetPct").value * scopeN()), true); else render(); };
+$("k").onchange = e => { S.k = Math.max(1, Math.round(+e.target.value || 1)); e.target.value = S.k; render(); };
+let rt; const setBudget = (v, fromPct) => { S.budget = Math.max(0, Math.round(+v || 0)); $("budget").value = S.budget;
+  if (!fromPct) $("budgetPct").value = "";
+  $("budgetR").max = Math.max(1000, S.budget); $("budgetR").value = S.budget; clearTimeout(rt); rt = setTimeout(render, 120); };
+const PCTS = [0.0025, 0.005, 0.01, 0.02, 0.03, 0.05, 0.075, 0.1, 0.15, 0.2, 0.3, 0.5];
+$("budgetPct").add(new Option("Custom (set visits below)", ""));
+PCTS.forEach(p => $("budgetPct").add(new Option((100 * p) + "%", p)));
+const scopeN = () => { let n = 0; for (let i = 0; i < N; i++) if (inState(i)) n++; return n; };
+$("budgetPct").onchange = e => { if (e.target.value) setBudget(Math.round(+e.target.value * scopeN()), true); };
+$("budgetR").oninput = e => setBudget(e.target.value);
+$("budget").onchange = e => setBudget(e.target.value);
+document.querySelectorAll("#viewTabs button").forEach(b => b.onclick = () => { S.view = b.dataset.v; render(); });
+$("stBody").onclick = e => { const tr = e.target.closest("tr[data-st]"); if (!tr) return;
+  const b = stateBounds[tr.dataset.st]; if (b) map.fitBounds(b, { padding: [20, 20] }); };
+$("tbody").onclick = e => { const tr = e.target.closest("tr[data-i]"); if (!tr) return;
+  const i = +tr.dataset.i; map.setView([L_.lat[i], L_.lon[i]], 12); openWhy(i); };
+
+// ---------- why this locality: the equation, term by term ----------
+let whyI = null; const CONTRIB = {}; const waiting = {};
+window.CONTRIB_IN = o => { CONTRIB[o.key] = o; (waiting[o.key] || []).forEach(f => f(o)); delete waiting[o.key]; };
+function loadContrib(m, mun, cb) {
+  const key = m.contrib.key + "_" + mun;
+  if (CONTRIB[key]) return cb(CONTRIB[key]);
+  if (waiting[key]) return waiting[key].push(cb);
+  waiting[key] = [cb];
+  const sc = document.createElement("script"); sc.src = `${m.contrib.dir}/${key}.js`;
+  sc.onerror = () => { delete waiting[key]; cb(null); }; document.head.appendChild(sc);
+}
+const CT = {   // label, group, how to show the value it multiplies
+  "c_log_cases_lag1": ["Cases last month", "Case history", x => `${Math.round(Math.expm1(x))} cases`],
+  "c_log_cases_m12": ["Mean cases, past 12 months", "Case history", x => `${Math.expm1(x).toFixed(1)} per month`],
+  "c_zero_lag1": ["No cases last month", "Case history", x => x > 0.5 ? "yes" : "no"],
+  "c_locality": ["Locality effect", "Locality", () => "persistent local risk, from the fit"],
+  "c_z_primary_prop_lag1": ["Primary deforestation, last month", "Landscape", z => sd(z)],
+  "c_z_secondary_prop_lag1": ["Secondary deforestation, last month", "Landscape", z => sd(z)],
+  "c_z_deforestation_change_12mo_period_primary": ["12-month change, primary deforestation", "Landscape", z => sd(z)],
+  "c_z_forest_area_prop": ["Forest area", "Landscape", z => sd(z)],
+  "c_z_primary_prop_lag1:z_forest_area_prop": ["Primary deforestation × forest area", "Landscape", z => `product ${z.toFixed(2)}`],
+  "c_z_edge_change_lag1": ["Forest edge change", "Landscape", z => sd(z)],
+  "c_z_protected_prop": ["Protected area", "Landscape", z => sd(z)],
+  "c_z_population": ["Population", "Population and access", z => sd(z)],
+  "c_z_unpaved_km": ["Unpaved roads", "Population and access", z => sd(z)],
+  "c_z_paved_km": ["Paved roads", "Population and access", z => sd(z)],
+  "c_tmax_grouped": ["Temperature (last month)", "Climate", (x, r) => `${r.temp_c_monthly_max_lag1.toFixed(1)} °C max`],
+  "c_ptot_grouped": ["Rainfall (last month)", "Climate", (x, r) => `${Math.round(r.precip_mm_monthly_total_lag1)} mm`],
+  "c_ONI_grouped": ["El Niño (ONI, last month)", "Climate", (x, r) => `ONI ${r.ONI_lag1.toFixed(2)}`],
+  "c_month_control_cosine": ["Season", "Season", () => "calendar month"],
+  "c_year": ["Year effect", "Year", () => ""],
+  "c_(Intercept)": ["Intercept", "Baseline", () => ""],
+};
+function sd(z) { return `${z >= 0 ? "+" : "−"}${Math.abs(z).toFixed(2)} SD`; }
+const closeWhy = () => { whyI = null; $("why").style.display = "none"; };
+function openWhy(i) {
+  whyI = i; const m = model(), box = $("why"); box.style.display = "block";
+  const head = `<button class="x" onclick="closeWhy()" aria-label="Close">×</button><h3>${L_.name[i]}</h3>` +
+    `<div class="sub">${L_.state[i]} · municipality ${L_.mun[i]} · id ${L_.id[i]}</div>`;
+  if (!m.contrib) { box.innerHTML = head + `<p class="note">No term-by-term breakdown for this model run. Rerun predict_holdout.R (it now writes All_contributions.csv.gz) and rebuild the data.</p>`; return; }
+  box.innerHTML = head + `<p class="sub">Loading…</p>`;
+  loadContrib(m, L_.mun[i], o => {
+    if (whyI !== i) return;
+    if (!o) { box.innerHTML = head + `<p class="note">Breakdown file missing for this municipality.</p>`; return; }
+    const mi = S.month - 1; let k = -1;
+    for (let q = 0; q < o.li.length; q++) if (o.li[q] === i && o.month[q] === S.month) { k = q; break; }
+    if (k < 0) { box.innerHTML = head + `<p class="note">This locality has no prediction for ${MONTHS[mi]}.</p>`; return; }
+    const C = m.contrib, rawRow = { temp_c_monthly_max_lag1: o.v.temp_c_monthly_max_lag1[k], precip_mm_monthly_total_lag1: o.v.precip_mm_monthly_total_lag1[k], ONI_lag1: o.v.ONI_lag1[k] };
+    const terms = C.terms.map((t, ti) => {
+      const c = o.v[t][k], avg = C.mean[ti][mi], b = C.coef[ti], x = b ? c / b : null, meta = CT[t] || [t, "Other", () => ""];
+      return { t, c, avg, d: c - avg, b, x, lab: meta[0], grp: meta[1], val: meta[2](x ?? 0, rawRow) };
+    });
+    const eta = terms.reduce((a, r) => a + r.c, 0), etaAvg = terms.reduce((a, r) => a + r.avg, 0);
+    const mu = Math.exp(eta), ex = hurdleMean(mu, m.size, m.p0), exAvg = hurdleMean(Math.exp(etaAvg), m.size, m.p0);
+    const { exp, score } = arrays(), j = i * 12 + mi;
+    // rank among localities in scope this month
+    let rk = 1, nIn = 0; for (let q = 0; q < N; q++) { if (!inState(q)) continue; const v = score[q * 12 + mi]; if (isNaN(v)) continue; nIn++; if (v > score[j]) rk++; }
+    const tgt = current.rankOf.has(j);
+    const varying = terms.filter(r => Math.abs(r.d) >= 0.005 && !["c_(Intercept)", "c_year", "c_month_control_cosine", "c_ONI_grouped"].includes(r.t)).sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
+    const SAME = ["c_(Intercept)", "c_year", "c_month_control_cosine", "c_ONI_grouped"];   // identical across localities in a month
+    const same = terms.filter(r => SAME.includes(r.t)).map(r => r.lab);
+    const small = terms.filter(r => !SAME.includes(r.t) && Math.abs(r.d) < 0.005).map(r => r.lab);
+    const maxD = Math.max(0.3, ...varying.map(r => Math.abs(r.d)));
+    const bars = varying.map(r => {
+      const w = Math.round(80 * Math.abs(r.d) / maxD), up = r.d > 0, col = up ? "#ec4647" : "#257de0";
+      const fac = Math.exp(r.d), facTxt = fac >= 1 ? `×${fac >= 10 ? fac.toFixed(0) : fac.toFixed(2)}` : `÷${(1 / fac) >= 10 ? (1 / fac).toFixed(0) : (1 / fac).toFixed(2)}`;
+      return `<tr><td style="width:46%">${r.lab}<div class="sub" style="font-size:11px">${r.val}</div></td>` +
+        `<td style="width:170px"><div style="position:relative;height:12px"><div style="position:absolute;left:85px;top:-3px;bottom:-3px;border-left:1px solid #bbb"></div>` +
+        `<div style="position:absolute;${up ? "left:86px" : `left:${85 - w}px`};width:${w}px;top:2px;height:8px;background:${col};border-radius:${up ? "0 4px 4px 0" : "4px 0 0 4px"}"></div></div></td>` +
+        `<td class="n" style="font-weight:600">${facTxt}</td></tr>`;
+    }).join("");
+    const fx = v => (v >= 0 ? "+ " : "− ") + Math.abs(v).toFixed(3);
+    const eqRows = terms.filter(r => Math.abs(r.c) >= 0.0005).sort((a, b) => Math.abs(b.c) - Math.abs(a.c)).map(r =>
+      `${fx(r.c)}  ${r.lab}${r.b != null && r.t !== "c_(Intercept)" && !/grouped|locality|year/.test(r.t) ? `  (${r.b.toFixed(3)} × ${r.x.toFixed(2)})` : ""}`).join("\n");
+    box.innerHTML = head +
+      `<div class="sub" style="margin-top:6px">${MONTHS[mi]} ${S.year} · ${m.label}</div>` +
+      `<div class="big"><div><span class="sub">Rank this month</span><b>#${rk.toLocaleString()} of ${nIn.toLocaleString()}</b>` +
+      `<span class="sub">${tgt ? `<span style="color:var(--target);font-weight:700">targeted</span> at ${S.budget} visits` : `not targeted at ${S.budget} visits`}</span></div>` +
+      `<div><span class="sub">Expected cases</span><b>${fmt(ex, 2)}</b><span class="sub">typical locality ${fmt(exAvg, 2)} (×${(ex / exAvg).toFixed(1)})</span></div></div>` +
+      (yearData().cases[j] != null ? `<div class="sub">Observed that month: <b>${yearData().cases[j]}</b> cases · last month ${lastMonthTxt(j)}</div>` : "") +
+      (rtInputs().live && S.month > 1 ? `<div class="sub" style="color:#8a5a00">The breakdown below uses final counts for last month; the plan uses the nowcast as of ${dayTxt()}.</div>` : "") +
+      `<h2>Why: each term vs a typical locality this month</h2>` +
+      `<div class="sub" style="margin-bottom:6px">How much each term multiplies this locality's predicted risk compared with the average locality in ${MONTHS[mi]}. ` +
+      `<span style="color:#ec4647;font-weight:600">Red raises</span>, <span style="color:#257de0;font-weight:600">blue lowers</span>.</div>` +
+      `<table>${bars}</table>` +
+      (same.length ? `<div class="same">Identical for every locality this month, so no effect on the ranking: ${same.join(", ")}.</div>` : "") +
+      (small.length ? `<div class="same">Under 0.5% difference from a typical locality: ${small.join(", ")}.</div>` : "") +
+      `<h2>The equation</h2><div class="eq">log μ =\n${eqRows}\n= ${eta.toFixed(3)}\n\nμ = e^${eta.toFixed(3)} = ${fmt(mu, 2)}\n` +
+      `expected = (1 − p₀)·μ / (1 − (s/(s+μ))^s)\n         = ${fmt(ex, 2)}   (p₀ = ${m.p0.toFixed(3)}, s = ${m.size.toFixed(3)})</div>` +
+      `<div class="same">Terms are posterior means; "× value" shows coefficient × the standardized value (SD units) or log(1 + cases). Expected counts run low overall (see calibration), so compare localities rather than reading them as forecasts.</div>`;
+  });
+}
+
+// ---------- effect estimates tab ----------
+const TERMS = [
+  ["Case history", [
+    ["log_cases_lag1", "Cases last month", "per unit log(1 + cases)"],
+    ["log_cases_m12", "Mean cases, past 12 months", "per unit log(1 + mean cases)"],
+    ["zero_lag1", "No cases last month", "yes vs no, on top of the term above"]]],
+  ["Deforestation and landscape", [
+    ["z_primary_prop_lag1", "Primary deforestation, last month", "per SD"],
+    ["z_secondary_prop_lag1", "Secondary deforestation, last month", "per SD"],
+    ["z_deforestation_change_12mo_period_primary", "12-month change in primary deforestation", "per SD"],
+    ["z_forest_area_prop", "Forest area", "per SD"],
+    ["z_primary_prop_lag1:z_forest_area_prop", "Primary deforestation × forest area", "interaction, per SD × SD"],
+    ["z_edge_change_lag1", "Forest edge change", "per SD"],
+    ["z_protected_prop", "Protected area", "per SD"]]],
+  ["Population and access", [
+    ["z_population", "Population", "per SD"],
+    ["z_unpaved_km", "Unpaved roads", "per SD"],
+    ["z_paved_km", "Paved roads", "per SD"]]],
+  ["Season", [["month_control_cosine", "Seasonal curve", "per unit of the curve"]]],
+];
+const FXCOL = [getVar("--series-1"), getVar("--target")];
+function drawEffects() {
+  const ms = D.models.filter(m => m.irr);
+  const get = (m, t) => { const i = m.irr.term.indexOf(t); return i < 0 ? null : { est: m.irr.est[i], lo: m.irr.lo[i], hi: m.irr.hi[i] }; };
+  const fitLab = m => m.label.replace(/\s*\(.*\)\s*$/, "") + (m.train_end ? ", fit to 2004–" + m.train_end : ", fit to all years");
+  $("fxLegend").style.display = ms.length > 1 ? "flex" : "none";
+  $("fxLegend").innerHTML = ms.map((m, k) => `<span><i style="background:${FXCOL[k % 2]};border-radius:50%"></i>${fitLab(m)}</span>`).join("");
+  const rows = []; TERMS.forEach(([g, ts]) => { rows.push({ head: g });
+    ts.forEach(([t, lab, unit]) => { if (ms.some(m => get(m, t))) rows.push({ t, lab, unit }); }); });
+  const vals = rows.flatMap(r => r.t ? ms.map(m => get(m, r.t)).filter(Boolean).flatMap(v => [v.lo, v.hi]) : []);
+  const lo = Math.min(0.9, ...vals) * 0.97, hi = Math.max(1.1, ...vals) * 1.03;
+  const W = Math.max(700, $("effects").clientWidth - 60), labW = 300, ml = labW + 10, mr = 24, rowH = 30, headH = 30, top = 10;
+  let y = top; rows.forEach(r => { r.y = y + (r.head ? headH : rowH) / 2; y += r.head ? headH : rowH; });
+  const H = y + 34, sx = v => ml + (Math.log(v) - Math.log(lo)) / (Math.log(hi) - Math.log(lo)) * (W - ml - mr);
+  const svg = $("fxPlot"); svg.setAttribute("width", W); svg.setAttribute("height", H);
+  const ticks = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 2, 2.5, 3].filter(v => v >= lo && v <= hi);
+  let s = ticks.map(v => `<line x1="${sx(v)}" x2="${sx(v)}" y1="${top}" y2="${y}" stroke="${v === 1 ? "#999" : "#ededed"}" ${v === 1 ? 'stroke-dasharray="4 3"' : ""}/>` +
+    `<text x="${sx(v)}" y="${y + 16}" font-size="11" fill="#666" text-anchor="middle">${v}</text>`).join("");
+  s += `<text x="${ml + (W - ml - mr) / 2}" y="${y + 31}" font-size="11" fill="#666" text-anchor="middle">IRR (log scale) · left of 1 = fewer cases, right = more</text>`;
+  rows.forEach((r, ri) => {
+    if (r.head) { s += `<text x="0" y="${r.y + 5}" font-size="12" font-weight="700" fill="#666" letter-spacing=".04em">${r.head.toUpperCase()}</text>`; return; }
+    s += `<text x="12" y="${r.y + 1}" font-size="13" fill="#191919">${r.lab}</text><text x="12" y="${r.y + 13}" font-size="10.5" fill="#666">${r.unit}</text>`;
+    ms.forEach((m, k) => { const v = get(m, r.t); if (!v) return; const yy = r.y + (ms.length > 1 ? (k - 0.5) * 9 : 0), c = FXCOL[k % 2];
+      s += `<line x1="${sx(v.lo)}" x2="${sx(v.hi)}" y1="${yy}" y2="${yy}" stroke="${c}" stroke-width="2" stroke-linecap="round"/>` +
+           `<circle cx="${sx(v.est)}" cy="${yy}" r="4.5" fill="${c}" stroke="#fff" stroke-width="2"/>`; });
+    s += `<rect x="0" y="${r.y - rowH / 2}" width="${W}" height="${rowH}" fill="transparent" data-r="${ri}"/>`;
+  });
+  svg.innerHTML = s;
+  const f = v => v ? `${v.est.toFixed(3)} (${v.lo.toFixed(3)}–${v.hi.toFixed(3)})` : "–";
+  svg.querySelectorAll("rect[data-r]").forEach(el => { const r = rows[+el.dataset.r];
+    el.addEventListener("mousemove", e => showTip(e, `<b>${r.lab}</b> · ${r.unit}<br>` + ms.map(m => `${m.label}: ${f(get(m, r.t))}`).join("<br>")));
+    el.addEventListener("mouseleave", hideTip); });
+  $("fxTable").querySelector("thead").innerHTML = `<tr><th>Term</th><th>Scale</th>${ms.map(m => `<th class="n">${fitLab(m)}</th>`).join("")}</tr>`;
+  $("fxTable").querySelector("tbody").innerHTML = rows.filter(r => r.t).map(r =>
+    `<tr><td>${r.lab}</td><td class="desc">${r.unit}</td>${ms.map(m => `<td class="n">${f(get(m, r.t))}</td>`).join("")}</tr>`).join("");
+}
+// ---- Reporting delay tab -------------------------------------------------------------
+const DLCOL = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]; // fixed by state (case order)
+const dlHidden = new Set(["MA"]);   // Maranhão: too few cases for a smooth curve; switch on from the legend
+function drawDelays() {
+  const D = window.DELAYS;
+  if (!D) { $("dlLede").textContent = "No delay data: run Rscript app/prepare_delay_data.R"; return; }
+  const yr = D.years[0] === D.years[1] ? D.years[0] : D.years.join("–");
+  $("dlLede").innerHTML = `How long malaria cases take to appear in SIVEP-Malaria after they are notified: the share of
+    ${yr} cases entered in the system (<code>DT_DIGIT</code>) within each number of days of notification (<code>DT_NOTIF</code>).
+    ${D.all.cases.toLocaleString()} cases (positive exams, no cure-verification slides), by state of infection.
+    When a month is predicted, last month's cases are still coming in: this is the gap the nowcast fills.`;
+  const S8 = D.states.map((s, i) => ({ ...s, col: DLCOL[i % DLCOL.length] }));
+  $("dlLegend").innerHTML = S8.map(s => `<span data-a="${s.abbr}" class="${dlHidden.has(s.abbr) ? "off" : ""}"><i style="background:${s.col}"></i>${s.name}${s.cases < 200 ? ` (${s.cases} cases)` : ""}</span>`).join("") +
+    `<span data-a="ALL" class="${dlHidden.has("ALL") ? "off" : ""}"><i style="background:#191919"></i>All states</span>`;
+  $("dlLegend").querySelectorAll("span").forEach(el => el.onclick = () => {
+    const a = el.dataset.a; dlHidden.has(a) ? dlHidden.delete(a) : dlHidden.add(a); drawDelays(); });
+
+  const svg = $("dlPlot"), W = Math.min(980, $("delays").clientWidth - 60), H = 380;
+  const m = { l: 44, r: 12, t: 12, b: 38 }, iw = W - m.l - m.r, ih = H - m.t - m.b, X = D.max_day;
+  svg.setAttribute("width", W); svg.setAttribute("height", H); svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const x = d => m.l + iw * d / X, y = p => m.t + ih * (1 - p);
+  let g = "";
+  for (let p = 0; p <= 1.0001; p += 0.2) g += `<line x1="${m.l}" x2="${m.l + iw}" y1="${y(p)}" y2="${y(p)}" stroke="#ececea"/>` +
+    `<text x="${m.l - 6}" y="${y(p) + 4}" text-anchor="end">${Math.round(p * 100)}%</text>`;
+  for (let d = 0; d <= X; d += 14) g += `<text x="${x(d)}" y="${m.t + ih + 16}" text-anchor="middle">${d}</text>`;
+  g += `<line x1="${m.l}" x2="${m.l + iw}" y1="${y(0)}" y2="${y(0)}" stroke="#bdbdb8"/>`;
+  g += `<text x="${m.l + iw / 2}" y="${H - 4}" text-anchor="middle">Days since notification</text>`;
+  const path = (cum, col, dash) => `<path d="${cum.map((v, d) => `${d ? "L" : "M"}${x(d).toFixed(1)},${y(v).toFixed(1)}`).join("")}"
+    fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round" ${dash ? 'stroke-dasharray="5 4"' : ""}/>`;
+  const vis = S8.filter(s => !dlHidden.has(s.abbr));
+  vis.forEach(s => g += path(s.cum, s.col));
+  if (!dlHidden.has("ALL")) g += path(D.all.cum, "#191919", true);
+  g += `<line id="dlX" y1="${m.t}" y2="${m.t + ih}" stroke="#191919" stroke-width="1" opacity="0"/>` +
+       `<rect x="${m.l}" y="${m.t}" width="${iw}" height="${ih}" fill="transparent" id="dlHit"/>`;
+  svg.innerHTML = g;
+  const hit = $("dlHit"), cross = $("dlX");
+  hit.onmousemove = ev => {
+    const r = svg.getBoundingClientRect(), d = Math.max(0, Math.min(X, Math.round((ev.clientX - r.left - m.l) / iw * X)));
+    cross.setAttribute("x1", x(d)); cross.setAttribute("x2", x(d)); cross.setAttribute("opacity", 0.35);
+    const rows = vis.map(s => [s.name, s.cum[d], s.col]).concat(dlHidden.has("ALL") ? [] : [["All states", D.all.cum[d], "#191919"]])
+      .sort((a, b) => a[1] - b[1]);
+    showTip(ev, `<b>Within ${d} day${d === 1 ? "" : "s"} of notification</b><br>` + rows.map(([n, v, c]) =>
+      `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${c};margin-right:5px"></span>${n}: <b>${(v * 100).toFixed(1)}%</b>`).join("<br>"));
+  };
+  hit.onmouseleave = () => { cross.setAttribute("opacity", 0); hideTip(); };
+
+  const p1 = v => v == null ? "–" : (v * 100).toFixed(0) + "%";
+  const row = (s, col) => `<tr><td><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${col};margin-right:6px"></span>${s.name}</td>
+    <td class="n">${s.cases.toLocaleString()}</td><td class="n">${Math.round(s.median)}</td><td class="n">${Math.round(s.p90)}</td>
+    <td class="n"><b>${p1(s.in_day10)}</b></td><td style="width:110px"><span class="mbar" style="width:${(100 * s.in_day10).toFixed(0)}px;background:${col}"></span></td>
+    <td class="n">${p1(s.in_next_month)}</td><td class="n">${s.mun_n ? `${p1(s.mun_lo)}–${p1(s.mun_hi)} <span style="color:var(--text-secondary)">(${s.mun_n})</span>` : "–"}</td></tr>`;
+  $("dlTable").querySelector("tbody").innerHTML = S8.map(s => row(s, s.col)).join("") + row({ ...D.all, name: "<b>All states</b>" }, "#191919");
+  const pc = v => v == null ? "–" : (v * 100 < 99.95 && v * 100 >= 99.5 ? ">99" : (v * 100).toFixed(0)) + "%";
+  const dd = v => v == null ? "–" : v === 0 ? "same day" : `${v > 0 ? "+" : "−"}${Math.abs(v).toLocaleString()} days`;
+  $("dtTable").querySelector("tbody").innerHTML = (D.dates || []).map(r =>
+    `<tr class="${["DT_NOTIF", "DT_DIGIT"].includes(r.col) ? "used" : ""}"><td><code>${r.col}</code></td><td>${r.what}</td>
+     <td class="n">${pc(r.filled)}</td><td class="n">${dd(r.median)}</td><td class="n">${pc(r.same_day)}</td>
+     <td class="n">${r.years ?? "–"}</td><td class="desc">${r.use}</td></tr>`).join("");
+  $("dlNote").innerHTML = `"In by day 10 of next month" counts from the start of the case's month, so it is the share of a month's
+    cases you would have if you predicted on the 10th of the following month. The municipality range is across notifying municipalities
+    with 200+ cases (count in brackets): delays differ more within some states than between them.
+    Source: ${[].concat(D.files).join(", ")} (SIVEP-Malaria release on Zenodo, record 20706949, CC-BY 4.0). Built ${D.created}.`;
+}
+document.querySelectorAll("#mainTabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("#mainTabs button").forEach(x => x.classList.toggle("on", x === b));
+  const t = b.dataset.tab; document.body.classList.toggle("fx", t !== "map");   // any non-map tab hides the map and panels
+  $("effects").style.display = t === "fx" ? "block" : "none";
+  $("delays").style.display = t === "delay" ? "block" : "none";
+  if (t === "fx") drawEffects(); else if (t === "delay") drawDelays(); else { map.invalidateSize(); render(); }
+  history.replaceState(null, "", t === "fx" ? "#tab=effects" : t === "delay" ? "#tab=delay" : "#");
+});
+
+fillYears(); syncMonths(); $("budgetPct").value = "0.01"; setBudget(Math.round(0.01 * scopeN()), true);
+const whyMatch = location.hash.match(/^#why=(.+)$/);
+if (whyMatch) { const i = L_.id.indexOf(decodeURIComponent(whyMatch[1]));
+  if (i >= 0) { map.setView([L_.lat[i], L_.lon[i]], 10); openWhy(i); } }
+if (location.hash === "#tab=effects") document.querySelector('#mainTabs button[data-tab="fx"]').click();
+if (location.hash === "#tab=delay") document.querySelector('#mainTabs button[data-tab="delay"]').click();
+</script>
+</body>
+</html>

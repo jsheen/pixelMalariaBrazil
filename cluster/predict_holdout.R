@@ -39,13 +39,19 @@ out_dir   <- paste0(sub("/+$", "", Sys.getenv("OUT_DIR")), "/")
 test_year <- as.integer(Sys.getenv("TEST_YEAR", "2024"))
 map_budgets <- as.numeric(strsplit(Sys.getenv("MAP_BUDGETS", "0.05"), ",")[[1]])
 if (out_dir == "/") stop("Set OUT_DIR to the folder with the hold-out fit")
-hold_dir <- paste0(out_dir, "holdout_", test_year, "/")
+# INSAMPLE=1: predict a year the fit was trained on (e.g. the full fit, for targeting),
+# using that year's own effect. Outputs go to OUT_DIR/insample_<TEST_YEAR>/ instead.
+insample <- Sys.getenv("INSAMPLE") == "1"
+hold_dir <- paste0(out_dir, if (insample) "insample_" else "holdout_", test_year, "/")
 dir.create(hold_dir, recursive = TRUE, showWarnings = FALSE)
 
 load(paste0(out_dir, "All_locality.RData"))           # -> res
 prep <- readRDS(paste0(out_dir, "All_prep.rds"))
-if (is.na(prep$train_end)) stop("This fit was not a hold-out fit (TRAIN_END_YEAR was not set)")
-if (test_year <= prep$train_end) stop("TEST_YEAR must be after the training years (<= ", prep$train_end, ")")
+if (!insample) {
+  if (is.na(prep$train_end)) stop("This fit was not a hold-out fit (TRAIN_END_YEAR was not set); use INSAMPLE=1")
+  if (test_year <= prep$train_end) stop("TEST_YEAR must be after the training years (<= ", prep$train_end, ")")
+} else if (!is.na(prep$train_end) && test_year > prep$train_end) stop("INSAMPLE=1 but ", test_year, " was not in the fit")
+if (insample) cat("IN-SAMPLE prediction: the fit was trained on", test_year, "\n")
 cat("Data:", file.path(data_dir, "merged.csv"), "\nFit trained on years up to", prep$train_end,
     "\nTesting on", test_year, "\nOutputs:", hold_dir, "\n")
 
@@ -71,9 +77,25 @@ merged[, state_name := uf_code[as.character(UF_IBGE)]]
 merged[, t := year * 12L + month]
 merged[, cases_lag1 := fifelse(t - shift(t) == 1L, shift(cases), NA_integer_), by = unique_id]
 
+# forecasting fits (CASE_LAGS=1 in locality_models.R): rebuild the case-lag terms exactly
+# as in the fit, from the full series, so the test year uses the observed earlier months
+case_lags <- isTRUE(prep$case_lags)
+lag_vars  <- if (case_lags) prep$lag_vars else character()
+if (case_lags) {
+  cat("Case-lag fit", if (isTRUE(prep$lags_only)) "(lags only)", ": building", paste(lag_vars, collapse = ", "), "\n")
+  setorder(merged, unique_id, t)
+  merged[, `:=`(ok1  = (t - shift(t, 1L))  == 1L,
+                ok12 = (t - shift(t, 12L)) == 12L,
+                m12  = frollmean(shift(cases, 1L), n = 12L, align = "right")), by = unique_id]
+  merged[, `:=`(log_cases_lag1 = fifelse(ok1  %in% TRUE, log1p(cases_lag1), NA_real_),
+                log_cases_m12  = fifelse(ok12 %in% TRUE, log1p(m12), NA_real_),
+                zero_lag1      = fifelse(ok1  %in% TRUE, as.numeric(cases_lag1 == 0), NA_real_))]
+  merged[, c("ok1", "ok12", "m12") := NULL]
+}
+
 fixed_vars   <- prep$fixed_vars
 climate_vars <- prep$climate_vars
-keep <- c("unique_id", "year", "month", "t", "cases", "cases_lag1", "state_name", fixed_vars, climate_vars)
+keep <- c("unique_id", "year", "month", "t", "cases", "cases_lag1", "state_name", fixed_vars, climate_vars, lag_vars)
 d <- merged[, ..keep]
 # transmission tier of each locality, from cases in the 3 years before the test year
 # (known at the time of targeting). High = top 25% of localities by those cases; Low = the rest.
@@ -84,7 +106,7 @@ prior[, tier := fifelse(prior_cases > q_hi | (q_hi == 0 & prior_cases > 0), "Hig
 cat(sprintf("Transmission tiers (cases in %d-%d): High = more than %s cases (%d localities), Low = the rest (%d localities)\n",
             test_year - 3, test_year - 1, format(q_hi), prior[tier == "High", .N], prior[tier == "Low", .N]))
 rm(merged); gc()
-d <- d[complete.cases(d[, c(fixed_vars, climate_vars), with = FALSE])]
+d <- d[complete.cases(d[, c(fixed_vars, climate_vars, lag_vars), with = FALSE])]
 d <- d[year == test_year]
 if (nrow(d) == 0) stop("No rows with complete covariates in ", test_year)
 cat("Test rows:", nrow(d), " Localities:", uniqueN(d$unique_id), "\n")
@@ -119,8 +141,11 @@ for (v in c("temp_c_monthly_max_lag1", "precip_mm_monthly_total_lag1", "ONI_lag1
 # 2. Linear predictor from posterior means
 # -----------------------------------------------------------------
 b   <- setNames(res$summary.fixed$mean, rownames(res$summary.fixed))
-year_fe <- pmin(d$year, prep$train_end)                  # test year uses the last training year's effect
+year_fe <- if (insample) d$year else pmin(d$year, prep$train_end)   # hold-out: last training year's effect
 eta <- numeric(nrow(d))
+# per-term pieces of eta (log scale), saved to All_contributions.csv.gz: c_<term> = coefficient x value,
+# x_<term> = the value it multiplies (standardized z for z_ terms). Year dummies are summed into c_year.
+contrib <- list(); xval <- list(); contrib$c_year <- numeric(nrow(d))
 for (nm in names(b)) {
   x <- if (nm == "(Intercept)") 1
   else if (startsWith(nm, "factor(year)"))
@@ -129,18 +154,29 @@ for (nm in names(b)) {
   else d[[nm]]
   if (is.null(x)) stop("Fixed-effect term not found in data: ", nm)
   eta <- eta + b[[nm]] * x
+  if (startsWith(nm, "factor(year)")) contrib$c_year <- contrib$c_year + b[[nm]] * x
+  else { contrib[[paste0("c_", nm)]] <- b[[nm]] * x + numeric(nrow(d)); if (nm != "(Intercept)") xval[[paste0("x_", nm)]] <- x }
 }
 re_lookup <- function(name, key) {
   sr <- res$summary.random[[name]]
   o  <- order(sr$ID); id <- sr$ID[o]; m <- sr$mean[o]
   m[findInterval(key, (head(id, -1) + tail(id, -1)) / 2) + 1]
 }
-eta <- eta + re_lookup("tmax_grouped", d$tmax_grouped) +
-             re_lookup("ptot_grouped", d$ptot_grouped) +
-             re_lookup("ONI_grouped",  d$ONI_grouped)
+# binned climate effects (absent in the LAGS_ONLY fit)
+for (re in intersect(c("tmax_grouped", "ptot_grouped", "ONI_grouped"), names(res$summary.random))) {
+  contrib[[paste0("c_", re)]] <- re_lookup(re, d[[re]])
+  eta <- eta + contrib[[paste0("c_", re)]]
+}
 sr_loc <- res$summary.random$loc_idx
 if (nrow(sr_loc) != 2 * length(prep$ids)) stop("Unexpected size of loc_idx random effect")
-eta <- eta + fifelse(is.na(d$loc_idx), 0, sr_loc$mean[pmax(d$loc_idx, 1L)])
+contrib$c_locality <- fifelse(is.na(d$loc_idx), 0, sr_loc$mean[pmax(d$loc_idx, 1L)])
+eta <- eta + contrib$c_locality
+cb <- as.data.table(contrib)
+if (max(abs(rowSums(cb) - eta)) > 1e-8) stop("Contributions do not add up to eta")
+fwrite(cbind(d[, .(unique_id, year, month)], cb, as.data.table(xval),
+             d[, .(temp_c_monthly_max_lag1, precip_mm_monthly_total_lag1, ONI_lag1)]),
+       paste0(hold_dir, "All_contributions.csv.gz"))
+rm(cb)
 
 # -----------------------------------------------------------------
 # 3. Hurdle expected count
