@@ -61,8 +61,8 @@ published (`DTPUBLI`). The gap between the two is several months.
 Alerta data used here includes alerts published up to 17 March 2026, so 2024 detections had at least 14 months to
 be published; a small long tail may still be missing.
 
-**What this means:** in a real-time plan, last month's deforestation and mining are essentially unknown (1–3% of
-the area), and the most recent 3–5 months are mostly unknown. What the models can use in real time is clearing
+**What this means:** in a real-time plan, last month's deforestation and mining are essentially unknown (1% of the
+deforestation area and 3% of the illegal-mining area), and the most recent 3–5 months are mostly unknown. What the models can use in real time is clearing
 from about 6 or more months back. Inputs that summarise a longer window keep more of their information than "last month"
 inputs, which keep almost none, but are still incomplete: on the 2024 plan dates, 60–93% of a 12-month window's
 deforestation area and 52–88% of its illegal-mining area was known (table below, under "Why not nowcast").
@@ -114,8 +114,8 @@ The case counts get a nowcast in the real-time plans: cases not yet entered by t
 previous year's entry delays and spread across localities. The same could in principle be done for Alerta, scaling
 up each recent month's published clearing area by the share usually published by then. It would add little:
 
-- **The most recent month cannot be recovered.** Only 1–3% of a month's clearing area is published by the next
-  plan date. Dividing by a share that small multiplies any noise a hundredfold, and where nothing is published yet
+- **The most recent month cannot be recovered.** Only 1% of a month's deforestation area and 3% of its illegal-mining area is
+  published by the next plan date. Dividing by a share that small multiplies any noise a hundredfold, and where nothing is published yet
   there is nothing to scale up. The months that matter most are the ones a nowcast cannot reach.
 - **The location of missing clearings is unknown.** SIVEP's missing cases come from localities that already
   report cases, so spreading them in proportion to recent counts works reasonably. New clearings often appear in
