@@ -2,7 +2,7 @@
 # One monthly cycle: pull last month's inputs, count and nowcast cases, build the model data.
 #   pipeline/run_month.sh 2025-03        (predicts March 2025 from data through February)
 # Run after the data month has closed and ERA5-Land has published it (usually the first week).
-# Mining is yearly: run pipeline/pull_mining.py --year YYYY separately when a new year is out.
+# Mining is yearly: run pipeline/pull_mining.py --years YYYY separately when a new year is out.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 target="${1:?Usage: run_month.sh YYYY-MM (the month to predict)}"

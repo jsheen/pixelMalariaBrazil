@@ -29,6 +29,9 @@ FIXED = ["primary_prop_lag1", "secondary_prop_lag1", "deforestation_change_12mo_
          "forest_area_prop", "population", "protected_prop", "unpaved_km", "paved_km", "edge_change_lag1"]
 CLIMATE = ["temp_c_monthly_max_lag1", "precip_mm_monthly_total_lag1", "ONI_lag1"]
 LOG1P = {"population", "unpaved_km", "paved_km", "precip_mm_monthly_total_lag1"}
+# --mining (pipeline/mining_features.py): the Alerta inputs are 0 before 2020 and alerta_known says whether Alerta
+# covers the month, so the general missing-data flag (any_missing) stays as in the model without mining
+MINING = [f"mine_{src}_w{k}" for src in ("map", "alerta") for k in (2, 5, 10, 25)] + ["alerta_known"]
 UF = {11: "Rondônia", 12: "Acre", 13: "Amazônas", 14: "Roraima", 15: "Pará", 16: "Amapá",
       17: "Tocantins", 21: "Maranhão", 51: "Mato Grosso"}
 
@@ -39,9 +42,13 @@ def main():
     ap.add_argument("--dropped", default=SECRETS / "dropped_localities_coords.csv")
     ap.add_argument("--train-end", type=int, default=2023)
     ap.add_argument("--limit-locs", type=int, default=0, help="keep a random subset of localities (smoke tests)")
+    ap.add_argument("--mining", action="store_true",
+                    help="add the mining inputs (twokm/mining_features.csv.gz): garimpo in last year's map and illegal-mining "
+                         "clearings in the past 12 months, each distance-weighted at 2, 5, 10 and 25 km, and alerta_known "
+                         "(1 from 2020, when the 12-month Alerta window is complete)")
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
-    out = Path(a.out or SECRETS / f"dl/panel_train{a.train_end}{'_small' if a.limit_locs else ''}.npz").expanduser()
+    out = Path(a.out or SECRETS / f"dl/panel_train{a.train_end}{'_mining' if a.mining else ''}{'_small' if a.limit_locs else ''}.npz").expanduser()
 
     raw = [c for c in FIXED + CLIMATE if c != "edge_change_lag1"] + ["edge_prop"]
     tb = pcsv.read_csv(Path(a.data).expanduser(), convert_options=pcsv.ConvertOptions(
@@ -81,12 +88,25 @@ def main():
     edge_change_lag1 = np.full_like(edge, np.nan)
     edge_change_lag1[:, 1:] = edge_change[:, :-1]
 
-    feats = FIXED + CLIMATE
+    feats = FIXED + CLIMATE + (MINING if a.mining else [])
+    if a.mining:
+        import pandas as pd
+        mf = pd.read_csv(SECRETS / "twokm/mining_features.csv.gz", dtype={"unique_id": str})
+        mf["k"] = mf.year * 12 + mf.month
+        li = {u: i for i, u in enumerate(ids[sel])}; ti = {t: j for j, t in enumerate(t_index)}
+        mf = mf[mf.unique_id.isin(li) & mf.k.isin(ti)]
+        r, c = mf.unique_id.map(li).values, mf.k.map(ti).values
+        mining_cols = {}
+        for f in MINING:
+            v = np.zeros((len(sel), T))
+            v[r, c] = mf[f].values
+            mining_cols[f] = v
+        print(f"Mining inputs: {len(mf):,} locality-months matched")
     train_t = year[0] <= a.train_end
     X = np.empty((len(sel), T, len(feats) + 1), dtype=np.float32)
     scale = {}
     for j, f in enumerate(feats):
-        v = edge_change_lag1 if f == "edge_change_lag1" else col(f)
+        v = edge_change_lag1 if f == "edge_change_lag1" else mining_cols[f] if f in MINING else col(f)
         if f in LOG1P:
             v = np.log1p(np.clip(v, 0, None))
         m, s = np.nanmean(v[:, train_t]), np.nanstd(v[:, train_t])

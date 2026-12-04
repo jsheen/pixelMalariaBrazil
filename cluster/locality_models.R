@@ -77,6 +77,20 @@ lags_only <- Sys.getenv("LAGS_ONLY") == "1"
 if (lags_only && !case_lags) stop("LAGS_ONLY=1 needs CASE_LAGS=1")
 if (case_lags) out_dir <- paste0(out_dir, if (lags_only) "caselags_only/" else "caselags/")
 cat("Case lags:", case_lags, " Lags only:", lags_only, "\n")
+#   MINING=1     adds two mining terms (DATA_DIR/mining_features.csv.gz, from pipeline/mining_features.py): garimpo
+#                in last year's MapBiomas mining map and illegal-mining clearings (MapBiomas Alerta) detected in the
+#                past 12 months, each log(1 + ha) weighted by distance from the locality (half weight at 10 km,
+#                nothing beyond 50 km). Results go to a mining/ subfolder.
+mining <- Sys.getenv("MINING") == "1"
+if (mining) {
+  out_dir <- paste0(out_dir, "mining/")
+  mf <- fread(file.path(data_dir, "mining_features.csv.gz"), select = c("unique_id", "year", "month", "mine_map_w10", "mine_alerta_w10"))
+  mf[, unique_id := as.character(unique_id)]
+  merged <- merge(merged, mf, by = c("unique_id", "year", "month"), all.x = TRUE)
+  merged[is.na(mine_map_w10), mine_map_w10 := 0][is.na(mine_alerta_w10), mine_alerta_w10 := 0]
+  setorder(merged, unique_id, year, month)
+}
+cat("Mining:", mining, "\n")
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 cat("Results will be written to:", out_dir, "\n")
 # find a results file in this run's folder, else in the original 7 km folder
@@ -140,6 +154,7 @@ fixed_vars <- c("primary_prop_lag1", "secondary_prop_lag1",
                 "rural_cases_perc_lag1", "indigenous_cases_perc_lag1",
                 "unpaved_km", "paved_km", "edge_change_lag1")
 # variables to leave out (empty = full model)
+if (mining) fixed_vars <- c(fixed_vars, "mine_map_w10", "mine_alerta_w10")
 exclude_vars <- c("imp_share_lag1", "garimpo_cases_perc_lag1", "settlement_cases_perc_lag1",
                   "rural_cases_perc_lag1", "indigenous_cases_perc_lag1")
 run_label <- "nocasemix"    # added to output file names; use "" for the full model
@@ -338,6 +353,7 @@ for (input_state in amazon_states) {
     f(loc_idx, model = "bym2", graph = graph_file, scale.model = TRUE,
       adjust.for.con.comp = TRUE, hyper = bym2_prior)
   
+  if (mining) form_full <- update(form_full, . ~ . + z_mine_map_w10 + z_mine_alerta_w10)
   # remove covariates with no variation in this state (and the interaction if needed)
   drop_terms <- paste0("z_", dropped)
   if (any(c("primary_prop_lag1", "forest_area_prop") %in% dropped))
@@ -408,7 +424,7 @@ for (input_state in amazon_states) {
   saveRDS(list(state = input_state, train_end = train_end, use_vars = use_vars, dropped = dropped,
                scale_info = scale_info, ids = ids, tmax_grid = tmax_grid, ptot_grid = ptot_grid,
                ONI_grid = ONI_grid, fixed_vars = fixed_vars, climate_vars = climate_vars,
-               exclude_vars = exclude_vars, case_lags = case_lags, lags_only = lags_only,
+               exclude_vars = exclude_vars, case_lags = case_lags, mining = mining, lags_only = lags_only,
                lag_vars = if (case_lags) lag_vars),
           paste0(out_dir, state_abrev, "_prep.rds"))
   

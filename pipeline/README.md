@@ -14,7 +14,7 @@ old file names). Earth Engine project: `ee-justinksheen`.
 | Primary / secondary deforestation | `pull_alerta.py --month` | those alerts + MapBiomas Col. 10 secondary-vegetation map (Earth Engine) | `<month>/alerta.csv` |
 | Forest edge, forest area, population | `pull_yearly.py --year` | MapBiomas LULC Col. 10, LandScan (Earth Engine) | `yearly_<year>.csv` |
 | Alerta by publication date (back-tests) | `pull_alerta_vintages.py` | mb_alerta asset, DTPUBLI | `alerta_vintages.csv` |
-| Mining (not in model yet) | `pull_mining.py --year` | MapBiomas mining | `mining_<year>.csv` |
+| Mining (not in model yet) | `pull_mining.py --years 2002-2024` (all years in one pass) | MapBiomas mining | `mining_<year>.csv` |
 | Cases + nowcast | `build_cases.R <month>` | SIVEP-Malaria raw files | `<month>/cases.csv` |
 | Model data | `build_month.R <target>` | all of the above + history | `<target>/model_data/merged.csv` |
 
