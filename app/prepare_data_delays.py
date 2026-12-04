@@ -24,8 +24,12 @@ K = list(range(1, 25))
 YEARS = range(2019, 2025)
 # annual datasets: year of data -> public release (sources in docs/known_at_the_time.md)
 ANNUAL = [
-    {"data": "MapBiomas land cover (forest area, forest edge) and mining map", "covers": "2023",
-     "released": "21 Aug 2024", "lag": "about 8 months after the year ends", "source": "MapBiomas Collection 9 launch"},
+    {"data": "MapBiomas Collection 9 (land cover, mining)", "covers": "to 2023", "released": "21 Aug 2024",
+     "lag": "about 7.5 months after the year ends", "source": "MapBiomas launch"},
+    {"data": "MapBiomas Collection 10 (used here: forest area, forest edge)", "covers": "to 2024", "released": "13 Aug 2025",
+     "lag": "about 7.5 months; revises past years", "source": "MapBiomas launch"},
+    {"data": "MapBiomas Collection 11 (used here: garimpo map)", "covers": "to 2025", "released": "12 Aug 2026",
+     "lag": "about 7.5 months; revises past years", "source": "MapBiomas launch"},
     {"data": "LandScan population", "covers": "2023", "released": "2 Dec 2024", "lag": "about 11 months",
      "source": "NGA / ORNL release"},
     {"data": "ERA5-Land climate (built from the daily aggregates)", "covers": "last month",

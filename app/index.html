@@ -1440,7 +1440,7 @@ function drawDataDelays() {
   $("ddNote").innerHTML = `Deforestation: clearing within the localities' 2 km buffers; illegal mining: all illegal-mining alerts. A clearing counts as known from the
     first 10th on or after its publication. Alerta data includes publications to ${X.alerta_to}, so late months of recent years are not yet observable (–).
     2019, Alerta's first year, was published with a backlog. The real-time plans treat the previous year's annual maps as available from January,
-    about 8 months (MapBiomas) to 11 months (LandScan) earlier than they were released. Built ${X.created}.`;
+    about 7.5 months (MapBiomas) to 11 months (LandScan) earlier than they were released; and each MapBiomas collection revises past years, so the maps used here are today's view of those years. Built ${X.created}.`;
 }
 document.querySelectorAll("#mainTabs button").forEach(b => b.onclick = () => {
   document.querySelectorAll("#mainTabs button").forEach(x => x.classList.toggle("on", x === b));
