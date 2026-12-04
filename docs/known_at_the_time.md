@@ -110,8 +110,8 @@ Mining enters both models from two sources:
 
 | Source | What it measures | Timing |
 |---|---|---|
-| MapBiomas Collection 11 mining map (annual) | Garimpo area: established mining | The previous year's map, from January |
-| MapBiomas Alerta, clearings labelled illegal mining (`VPRESSAO = ilegal_mining`) | New mining clearings, past 12 months | **Hold-out runs:** by detection month, like deforestation. **Real-time plans:** only those published by the 10th |
+| MapBiomas Collection 11 mining map (annual) | Garimpo area (artisanal mining, legal or illegal: the map records the type of mining, not its legal status): established mining | The previous year's map, from January |
+| MapBiomas Alerta, clearings labelled illegal mining (`VPRESSAO = ilegal_mining`; Alerta records legal status, not the type of mining) | New illegal-mining clearings, past 12 months | **Hold-out runs:** by detection month, like deforestation. **Real-time plans:** only those published by the 10th |
 
 Only 7% of mining clearings (2019–2024) touch any locality's 2 km buffer; the median clearing is 17 km from the
 nearest locality. So mining is measured as a distance-weighted area around each locality's point (half weight at
