@@ -51,6 +51,32 @@ mining the map doesn't call garimpo (industrial-type sites, or clearings too sma
 other direction, the map's garimpo includes legal garimpo and sites with no new clearing, which the Alerta input
 doesn't see. Both inputs are the same in hindsight and in real time except for what counts as known.
 
+How the mining splits. The two labels come from different sources, so "revegetated" and "illegal" can't be
+crossed: legal status is in Alerta, exposed vs revegetated in the annual map.
+
+| Alerta clearings, Brazil, 2019–2024 | Alerts | Share | Area (ha) | Share |
+|---|---|---|---|---|
+| Illegal mining (in the input) | 8,117 | 91% | 45,685 | 81% |
+| Legal mining (left out) | 830 | 9% | 10,722 | 19% |
+
+| 2023 map, within the localities' 2 km buffers | Area (ha) | Share of all mining | Localities |
+|---|---|---|---|
+| Garimpo, exposed (in the input) | 50,639 | 63% | 549 |
+| Garimpo, revegetated (in the input) | 8,206 | 10% | |
+| Industrial (left out) | 21,616 | 27% | 94 |
+
+Revegetated garimpo is 14% of the garimpo area but almost never stands alone: 550 localities have garimpo within
+2 km, 549 of them exposed garimpo. (The buffer totals come from pipeline/pull_mining.py, `mining_2023.csv`; the
+input itself is distance-weighted, see below.)
+
+Garimpo doesn't fade from the map. A pixel leaves the mining class only when MapBiomas reclassifies it (forest,
+pasture, ...), and in the 2 km buffers that never empties one: of the 554 localities with garimpo in any year
+2002–2024, none is at zero by 2024. Garimpo area only grows (32,700 ha in 2002, 54,800 ha in 2022) and the
+revegetated share creeps from 9% to about 14%: revegetated is regrowth on mined ground, not recovery. (Buffer
+totals only: single pixels could leave while others enter.) So the map input is closer to **"ever mined nearby"**
+than to "mined now"; current activity is what the Alerta input (new clearings, past 12 months) tracks, which is why
+the model has both.
+
 ## Why distance weighting, not the 2 km buffer
 
 The other covariates use each locality's 2 km buffer, which matches the mosquito pathway (*An. darlingi* mostly
@@ -87,7 +113,10 @@ location and an area.
 `pipeline/pull_mining_cells.py`, in Earth Engine.
 
 - Collection 11 codes each 30 m pixel each year as ABCC: A = 1 garimpo, 2 industrial; B = 1 exposed soil,
-  2 revegetated; CC = substance. Garimpo is every pixel with A = 1, exposed or revegetated.
+  2 revegetated; CC = substance. Garimpo is every pixel with A = 1, exposed or revegetated. **Revegetated garimpo is
+  in the input; industrial mining (A = 2) is not.** The Alerta input likewise counts illegal clearings only. The
+  private page's map rings follow the same split (app/prepare_mining_data.py): brown = garimpo, exposed or
+  revegetated, within 2 km on the previous year's map; dotted green = illegal Alerta clearings, past 12 months.
 - For each year 2002–2023, pixels are grouped into **300 m cells** (10 × 10 blocks). A cell's garimpo area is **the
   share of its pixels that are garimpo × the cell's area**. (Summing pixel areas in the aggregation undercounted by
   about 100×; the share method matched a direct 30 m sum around Itaituba and Jacareacanga: 676.5 against 676.9 km².)

@@ -504,7 +504,7 @@ function styleStates() {
     ? { color: "#191919", weight: 2.5, opacity: 1 } : { color: "#3d3d3d", weight: 1.2, opacity: S.state ? 0.4 : 0.8 });
 }
 let targetLayer = L.layerGroup().addTo(map), mineLayer = L.layerGroup().addTo(map);
-const MINE = "#1a8f4a";
+const MINE = "#1a8f4a", GARIMPO = "#a6611a";
 
 // radius = the 2 km buffer at the current zoom (never under 2.5 px, so points stay visible zoomed out)
 function bufferPx(lat) { return D.buffer_km * 1000 / (40075016.686 * Math.cos(lat * Math.PI / 180) / Math.pow(2, map.getZoom() + 8)); }
@@ -572,7 +572,7 @@ function render() {
     return c;
   })).addTo(map);
   { const ok = window.MINING && String(MINING.year) === String(S.year), cnt = {};
-    if (ok) MINING.i.forEach((i, k) => { if (!inState(i)) return; const c = cnt[MINING.m[k]] ||= [0, 0]; c[MINING.ill[k] ? 0 : 1]++; });
+    if (ok) MINING.i.forEach((i, k) => { if ((MINING.y?.[k] ?? S.year) !== +S.year || !inState(i)) return; const c = cnt[MINING.m[k]] ||= [0, 0]; c[MINING.ill[k] ? 0 : 1]++; });
     const tot = [0, 0]; for (const c of Object.values(cnt)) { tot[0] += c[0]; tot[1] += c[1]; }
     $("mnTitle").textContent = `Mining alerts by month · ${S.year}${S.state ? " · " + S.state : ""}`;
     $("mnBody").innerHTML = !ok ? `<tr><td colspan="3" class="sub">No mining alerts loaded for ${S.year}</td></tr>` :
@@ -584,7 +584,7 @@ function render() {
   }
   map.removeLayer(mineLayer); mineLayer = L.layerGroup();
   if (window.MINING && String(MINING.year) === String(S.year)) MINING.i.forEach((i, k) => {
-    if (MINING.m[k] !== S.month || !inState(i)) return;
+    if ((MINING.y?.[k] ?? S.year) !== +S.year || MINING.m[k] !== S.month || !inState(i)) return;
     const ill = MINING.ill[k] === 1;
     const c = L.circleMarker([L_.lat[i], L_.lon[i]], { renderer: tRenderer, radius: 9, color: MINE, weight: 2,
       dashArray: ill ? null : "3 3", fill: false });
@@ -592,6 +592,19 @@ function render() {
       `${MINING.n[k]} alert${MINING.n[k] > 1 ? "s" : ""}, ${MINING.ha[k]} ha (whole alert area) detected ${MONTHS[S.month - 1]} ${S.year}<br>First published ${MINING.pub[k]}`));
     c.on("mouseout", hideTip); c.addTo(mineLayer);
   });
+  // past year, behind this month's circles: illegal Alerta clearings detected t-12 .. t-1 (dotted ring) and
+  // garimpo (exposed or revegetated) on the previous year's MapBiomas map (brown ring)
+  if (window.MINING && String(MINING.year) === String(S.year) && MINING.y) {
+    const t = +S.year * 12 + S.month, past = {};
+    MINING.i.forEach((i, k) => { const d = t - (MINING.y[k] * 12 + MINING.m[k]);
+      if (MINING.ill[k] === 1 && d >= 1 && d <= 12 && inState(i)) { const p = past[i] ||= [0, 0]; p[0] += MINING.n[k]; p[1] += MINING.ha[k]; } });
+    const ring = (i, r, o, tip) => { const c = L.circleMarker([L_.lat[i], L_.lon[i]], { renderer: tRenderer, radius: r, fill: false, ...o });
+      c.on("mouseover", e => showTip(e.originalEvent, `<b>${locName(i)}</b> · ${L_.state[i]}<br>${tip}`)); c.on("mouseout", hideTip); c.addTo(mineLayer); };
+    for (const [i, [n, ha]] of Object.entries(past)) ring(+i, 12, { color: MINE, weight: 1.5, dashArray: "1 3" },
+      `Illegal mining, past 12 months: ${n} alert${n > 1 ? "s" : ""}, ${Math.round(ha * 10) / 10} ha (whole alert area) detected in the 12 months before ${MONTHS[S.month - 1]} ${S.year}`);
+    if (MINING.g) MINING.g.i.forEach((i, k) => { if (inState(i)) ring(i, 15, { color: GARIMPO, weight: 1.5 },
+      `Garimpo within 2 km (exposed or revegetated): ${MINING.g.ha[k]} ha on the ${MINING.g.map_year} MapBiomas map`); });
+  }
   mineLayer.addTo(map);
   resize();
 
@@ -599,14 +612,17 @@ function render() {
   const lab = S.metric === "expected" ? "Expected cases" : `P(≥ ${S.k} cases)`;
   const f = v => S.metric === "expected" ? fmt(v, 2) : pct(v);
   const notes = `Circles = ${D.buffer_km} km buffer (min. size when zoomed out). Colour classes: year percentiles 50/75/90/97/99.` +
-    (window.MINING && String(MINING.year) === String(S.year) ? " Mining: new clearing detected this month within the 2 km buffer (MapBiomas Alerta, by detection date)." : "");
+    (window.MINING && String(MINING.year) === String(S.year) ? " Mining: new clearing detected this month within the 2 km buffer (MapBiomas Alerta, by detection date); dotted ring: illegal-mining clearing detected in the 12 months before; brown ring: garimpo (exposed or revegetated) within 2 km on the previous year's MapBiomas map." : "");
   legend.getContainer().innerHTML = `<b>${lab}, ${MONTHS[mi]} ${S.year}</b> <span class="info" title="Show / hide notes">${legendNotes ? "▾" : "ⓘ"}</span>` +
     `<div class="lgnotes" style="display:${legendNotes ? "block" : "none"}">${notes}</div>` +
     `<div class="lgbar">${SEQ.map(c => `<span style="background:${c}"></span>`).join("")}</div>` +
     `<div class="lgticks">${breaks.map((v, b) => `<span style="left:${(b + 1) / SEQ.length * 100}%">${f(v)}</span>`).join("")}</div>` +
     `<i style="border:2.5px solid ${getVar("--target")};background:none;box-sizing:border-box"></i>Targeted this month` +
-    (window.MINING && String(MINING.year) === String(S.year) ? `<br>Mining alert: <i style="border:2px solid ${MINE};background:none;box-sizing:border-box;margin-left:3px"></i>illegal` +
-      `<i style="border:2px dashed ${MINE};background:none;box-sizing:border-box;margin-left:6px"></i>legal` : "");
+    (window.MINING && String(MINING.year) === String(S.year) ? `<br><b>Mining within 2 km</b>` +
+      [[`2px solid ${MINE}`, "illegal clearing this month"], [`2px dashed ${MINE}`, "legal clearing this month"],
+       ...(MINING.y ? [[`2px dotted ${MINE}`, "illegal clearing in the previous 12 months"],
+                       [`2px solid ${GARIMPO}`, `garimpo on the ${MINING.g.map_year} map (exposed or revegetated)`]] : [])]
+        .map(([b, t]) => `<br><i style="border:${b};background:none;box-sizing:border-box"></i>${t}`).join("") : "");
   legend.getContainer().querySelector(".info").onclick = e => {
     legendNotes = !legendNotes; e.target.textContent = legendNotes ? "▾" : "ⓘ";
     legend.getContainer().querySelector(".lgnotes").style.display = legendNotes ? "block" : "none"; };
