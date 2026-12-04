@@ -119,9 +119,25 @@ up each recent month's published clearing area by the share usually published by
 - **The location of missing clearings is unknown.** SIVEP's missing cases come from localities that already
   report cases, so spreading them in proportion to recent counts works reasonably. New clearings often appear in
   new places, which proportional spreading cannot anticipate.
-- **The older months are mostly known already.** With 30–80% of the area published three to six months after
-  detection, the inputs that summarise longer windows (INLA's 12-month window, the transformer's 24-month
-  sequence) already rest mostly on published clearings.
+- **Even the longer windows are far from complete.** A clearing detected in December is not fully known until the
+  following year (about 95% of the area is published within 12 months, so the full year before is never quite
+  complete). Share of each window's clearing area known on each 2024 plan date:
+
+  | Plan date | Deforestation, 12-month window | Deforestation, last 6 months | Illegal mining, 12-month window | Illegal mining, last 6 months |
+  |---|---|---|---|---|
+  | 10 Jan 2024 | 73% | 61% | 76% | 40% |
+  | 10 Mar 2024 | 78% | 48% | 77% | 30% |
+  | 10 May 2024 | 93% | 63% | 82% | 42% |
+  | 10 Jul 2024 | 85% | 41% | 52% | 19% |
+  | 10 Sep 2024 | 68% | 43% | 77% | 71% |
+  | 10 Nov 2024 | 63% | 52% | 88% | 83% |
+  | Range over the 12 plans | 60–93% | 41–63% | 52–88% | 17–83% |
+
+  Over the transformer's 24 months, 88% (deforestation) and 83% (mining) is known on average. So INLA's 12-month
+  inputs are 60–93% known and the last six months are often less than half known. The share swings from plan to plan
+  because Alerta publishes in batches (for mining, the last six months went from 19–48% known in July–August 2024 to
+  71% in September). A nowcast would have to model those batches as well, and would still face the first two
+  problems; the shortfall is better handled by training on "as known" inputs (below).
 
 Two better options, not done yet:
 
