@@ -74,8 +74,8 @@
   button.action { width: 100%; margin-top: 10px; padding: 7px; border-radius: 6px; border: 1px solid var(--text-primary);
                   background: var(--text-primary); color: #fff; font: inherit; cursor: pointer; }
   #empty { padding: 40px; }
-  .tabs { display: flex; gap: 4px; background: var(--surface-2); border-radius: 8px; padding: 3px; margin: 12px 0 4px; }
-  .tabs button { flex: 1; border: 0; background: none; padding: 6px; border-radius: 6px; font: inherit; font-weight: 600;
+  .tabs { display: flex; gap: 2px; background: var(--surface-2); border-radius: 8px; padding: 3px; margin: 12px 0 4px; }
+  .tabs button { flex: 1 1 auto; min-width: 0; white-space: nowrap; border: 0; background: none; padding: 6px 5px; border-radius: 6px; font: inherit; font-size: 13px; font-weight: 600;
                  color: var(--text-secondary); cursor: pointer; }
   .tabs button.on { background: var(--surface-1); color: var(--text-primary); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
   #effects { grid-column: 2 / 4; overflow-y: auto; padding: 22px 30px; background: var(--surface-1); display: none; }
@@ -248,7 +248,8 @@
 </div>
 <div id="effects" style="display:none">
   <h1>Effect estimates</h1>
-  <div class="lede">Incidence rate ratios (posterior median, 95% credible interval) from the fit behind each model run.
+  <div class="seg" id="fxMode" style="max-width:360px;margin:8px 0 10px"></div>
+  <div class="lede" id="fxLede">Incidence rate ratios (posterior median, 95% credible interval) from the fit behind each model run.
     Covariates marked "per SD" are standardized, so the IRR is per one standard deviation. Case-history terms are per one-unit change in log(1 + cases),
     roughly a 2.7-fold change in recent cases. Temperature, rainfall and El Niño enter as smooth curves, so they have no single IRR and aren't shown.</div>
   <div class="chartlegend" id="fxLegend"></div>
@@ -266,6 +267,7 @@
 <script src="data/delays.js"></script>
 <script src="data/realtime.js"></script>
 <script src="data/realtime_dl.js"></script>
+<script src="data/explain_dl.js"></script>
 <script src="data/mining.js"></script>
 <script src="data/history.js"></script>
 <script src="data/compare.js"></script>
@@ -844,7 +846,9 @@ function openWhy(i) {
   whyI = i; const m = model(), box = $("why"); box.style.display = "block";
   const head = `<button class="x" onclick="closeWhy()" aria-label="Close">×</button><h3>${locName(i)}</h3>` +
     `<div class="sub">${L_.state[i]} · ${munName(L_.mun[i])}</div>`;
-  if (!m.contrib) { box.innerHTML = head + `<p class="note">No term-by-term breakdown for this model run. Rerun predict_holdout.R (it now writes All_contributions.csv.gz) and rebuild the data.</p>`; return; }
+  const XD = window.EXPLAIN_DL;
+  if (!m.contrib && XD && m.label === XD.label && +S.year === XD.year) return openWhyDL(i, m, box, head, XD);
+  if (!m.contrib) { box.innerHTML = head + `<p class="note">No breakdown for this model run.</p>`; return; }
   box.innerHTML = head + `<p class="sub">Loading…</p>`;
   loadContrib(m, L_.mun[i], o => {
     if (whyI !== i) return;
@@ -898,6 +902,46 @@ function openWhy(i) {
   });
 }
 
+// transformer: effect of setting each input group to a typical locality's (dl/explain_holdout.py)
+function openWhyDL(i, m, box, head, XD) {
+  box.innerHTML = head + `<p class="sub">Loading…</p>`;
+  loadContrib({ contrib: { dir: XD.dir, key: XD.key } }, L_.mun[i], o => {
+    if (whyI !== i) return;
+    if (!o) { box.innerHTML = head + `<p class="note">Breakdown file missing for this municipality.</p>`; return; }
+    const mi = S.month - 1; let k = -1;
+    for (let q = 0; q < o.li.length; q++) if (o.li[q] === i && o.month[q] === S.month) { k = q; break; }
+    if (k < 0) { box.innerHTML = head + `<p class="note">This locality has no prediction for ${MONTHS[mi]}.</p>`; return; }
+    const { exp, score } = arrays(), j = i * 12 + mi, ex = exp[j];
+    let rk = 1, nIn = 0; for (let q = 0; q < N; q++) { if (!inState(q)) continue; const v = score[q * 12 + mi]; if (isNaN(v)) continue; nIn++; if (v > score[j]) rk++; }
+    const tgt = current.rankOf.has(j), tot = o.v.total[k];
+    const fac = d => { const f = Math.exp(d); return f >= 1 ? `×${f >= 10 ? f.toFixed(0) : f.toFixed(2)}` : `÷${1 / f >= 10 ? (1 / f).toFixed(0) : (1 / f).toFixed(2)}`; };
+    const rows = XD.groups.map(([g, lab]) => ({ lab, d: o.v[g][k] })).sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
+    const big = rows.filter(r => Math.abs(r.d) >= 0.01), small = rows.filter(r => Math.abs(r.d) < 0.01).map(r => r.lab);
+    const maxD = Math.max(0.3, ...big.map(r => Math.abs(r.d)));
+    const bars = big.map(r => {
+      const w = Math.round(80 * Math.abs(r.d) / maxD), up = r.d > 0, col = up ? "#ec4647" : "#257de0";
+      return `<tr><td style="width:46%">${r.lab}</td>` +
+        `<td style="width:170px"><div style="position:relative;height:12px"><div style="position:absolute;left:85px;top:-3px;bottom:-3px;border-left:1px solid #bbb"></div>` +
+        `<div style="position:absolute;${up ? "left:86px" : `left:${85 - w}px`};width:${w}px;top:2px;height:8px;background:${col};border-radius:${up ? "0 4px 4px 0" : "4px 0 0 4px"}"></div></div></td>` +
+        `<td class="n" style="font-weight:600">${fac(r.d)}</td></tr>`;
+    }).join("");
+    box.innerHTML = head +
+      `<div class="sub" style="margin-top:6px">${MONTHS[mi]} ${S.year} · ${m.label}</div>` +
+      `<div class="big"><div><span class="sub">Rank this month</span><b>#${rk.toLocaleString()} of ${nIn.toLocaleString()}</b>` +
+      `<span class="sub">${tgt ? `<span style="color:var(--target);font-weight:700">targeted</span> at ${S.budget} visits` : `not targeted at ${S.budget} visits`}</span></div>` +
+      `<div><span class="sub">Expected cases</span><b>${fmt(ex, 2)}</b><span class="sub">${fac(tot)} vs a typical locality</span></div></div>` +
+      (yearData().cases[j] != null ? `<div class="sub">Observed that month: <b>${yearData().cases[j]}</b> cases · last month ${lastMonthTxt(j)}</div>` : "") +
+      (rtInputs().live && S.month > 1 ? `<div class="sub" style="color:#8a5a00">The breakdown below uses final counts for last month; the plan uses the nowcast as of ${dayTxt()}.</div>` : "") +
+      `<h2>Most relevant inputs this month</h2>` +
+      `<div class="sub" style="margin-bottom:6px">How much each input moves this locality's expected cases compared with re-running the model with that input set to a typical locality's in ${MONTHS[mi]} (everything else unchanged). ` +
+      `<span style="color:#ec4647;font-weight:600">Red raises</span>, <span style="color:#257de0;font-weight:600">blue lowers</span>.</div>` +
+      `<table>${bars}</table>` +
+      (small.length ? `<div class="same">Under 1% effect: ${small.join(", ")}.</div>` : "") +
+      `<div class="same">The transformer isn't a sum of terms, so these effects don't multiply out to the total (${fac(tot)}): inputs interact, e.g. past cases matter more in some places than others. ` +
+      `"Cases" covers the 23 months before last month too; "Locality effect" is what the model learned about this locality beyond its inputs. Month of year and El Niño are the same for every locality, so they don't change the ranking.</div>`;
+  });
+}
+
 // ---------- effect estimates tab ----------
 const TERMS = [
   ["Case history", [
@@ -919,7 +963,16 @@ const TERMS = [
   ["Season", [["month_control_cosine", "Seasonal curve", "per unit of the curve"]]],
 ];
 const FXCOL = [getVar("--series-1"), getVar("--target")];
+let fxMode = "inla";
+const FX_INLA_LEDE = document.getElementById("fxLede").innerHTML;
 function drawEffects() {
+  const XD = window.EXPLAIN_DL;
+  $("fxMode").style.display = XD ? "" : "none";
+  $("fxMode").innerHTML = `<button data-m="inla">INLA</button><button data-m="dl">Transformer</button>`;
+  $("fxMode").querySelectorAll("button").forEach(b => { b.classList.toggle("on", b.dataset.m === fxMode);
+    b.onclick = () => { fxMode = b.dataset.m; drawEffects(); }; });
+  if (fxMode === "dl" && XD) return drawEffectsDL(XD);
+  $("fxLede").innerHTML = FX_INLA_LEDE;
   const ms = D.models.filter(m => m.irr);
   const get = (m, t) => { const i = m.irr.term.indexOf(t); return i < 0 ? null : { est: m.irr.est[i], lo: m.irr.lo[i], hi: m.irr.hi[i] }; };
   const fitLab = m => m.label.replace(/\s*\(.*\)\s*$/, "") + (m.train_end ? ", fit to 2004–" + m.train_end : ", fit to all years");
@@ -953,6 +1006,50 @@ function drawEffects() {
   $("fxTable").querySelector("thead").innerHTML = `<tr><th>Term</th><th>Scale</th>${ms.map(m => `<th class="n">${fitLab(m)}</th>`).join("")}</tr>`;
   $("fxTable").querySelector("tbody").innerHTML = rows.filter(r => r.t).map(r =>
     `<tr><td>${r.lab}</td><td class="desc">${r.unit}</td>${ms.map(m => `<td class="n">${f(get(m, r.t))}</td>`).join("")}</tr>`).join("");
+}
+// transformer: spread of each input group's effect across locality-months (dl/explain_holdout.py)
+function drawEffectsDL(XD) {
+  const S_ = XD.summary, subs = [["all", `All locality-months (${XD.n.all.toLocaleString()})`],
+    ["top5", `Each month's top 5% by expected cases (${XD.n.top5.toLocaleString()})`]];
+  $("fxLede").innerHTML = `The transformer has no coefficients, so instead each group of inputs is set in turn to a typical locality's
+    (the month's mean over localities; for the state and locality effects, the mean embedding) and the model re-run, for every locality and month of ${XD.year}.
+    The factor is how much that input moves the locality's expected cases: ×2 means its own value doubles the prediction compared with a typical one,
+    ÷2 halves it. Dots are the median over locality-months, thick bars the middle 50%, thin bars 5–95%. Inputs are sorted by the typical size of their
+    effect among the top 5%, the localities a plan would visit. Effects don't multiply out to a total, because the inputs interact.
+    Month of year and El Niño are the same for every locality and aren't shown.`;
+  $("fxLegend").style.display = "flex";
+  $("fxLegend").innerHTML = subs.map(([, lab], k) => `<span><i style="background:${FXCOL[k]};border-radius:50%"></i>${lab}</span>`).join("");
+  const rows = XD.groups.map(([g, lab]) => ({ g, lab })).sort((a, b) => S_.top5[b.g].mean_abs - S_.top5[a.g].mean_abs);
+  const lo = 0.08, hi = 8;
+  const W = Math.max(700, $("effects").clientWidth - 60), labW = 260, ml = labW + 10, mr = 24, rowH = 36, top = 10;
+  let y = top; rows.forEach(r => { r.y = y + rowH / 2; y += rowH; });
+  const H = y + 34, cl = v => Math.min(hi, Math.max(lo, v)), sx = v => ml + (Math.log(cl(v)) - Math.log(lo)) / (Math.log(hi) - Math.log(lo)) * (W - ml - mr);
+  const svg = $("fxPlot"); svg.setAttribute("width", W); svg.setAttribute("height", H);
+  const tk = [[0.1, "÷10"], [0.25, "÷4"], [0.5, "÷2"], [1, "1"], [2, "×2"], [4, "×4"], [8, "×8"]];
+  let s = tk.map(([v, t]) => `<line x1="${sx(v)}" x2="${sx(v)}" y1="${top}" y2="${y}" stroke="${v === 1 ? "#999" : "#ededed"}" ${v === 1 ? 'stroke-dasharray="4 3"' : ""}/>` +
+    `<text x="${sx(v)}" y="${y + 16}" font-size="11" fill="#666" text-anchor="middle">${t}</text>`).join("");
+  s += `<text x="${ml + (W - ml - mr) / 2}" y="${y + 31}" font-size="11" fill="#666" text-anchor="middle">Effect on expected cases vs a typical value (log scale; ends clipped at ÷12.5 and ×8)</text>`;
+  rows.forEach((r, ri) => {
+    s += `<text x="12" y="${r.y + 4}" font-size="13" fill="#191919">${r.lab}</text>`;
+    subs.forEach(([sub], k) => { const q = S_[sub][r.g].q, yy = r.y + (k - 0.5) * 11, c = FXCOL[k];
+      s += `<line x1="${sx(q[0])}" x2="${sx(q[4])}" y1="${yy}" y2="${yy}" stroke="${c}" stroke-width="1.5" stroke-linecap="round" opacity=".6"/>` +
+           `<line x1="${sx(q[1])}" x2="${sx(q[3])}" y1="${yy}" y2="${yy}" stroke="${c}" stroke-width="5" stroke-linecap="round"/>` +
+           `<circle cx="${sx(q[2])}" cy="${yy}" r="4.5" fill="${c}" stroke="#fff" stroke-width="2"/>`; });
+    s += `<rect x="0" y="${r.y - rowH / 2}" width="${W}" height="${rowH}" fill="transparent" data-r="${ri}"/>`;
+  });
+  svg.innerHTML = s;
+  const fac = v => v >= 1 ? `×${v.toFixed(2)}` : `÷${(1 / v).toFixed(2)}`;
+  const qtxt = q => `${fac(q[2])} (${fac(q[0])} to ${fac(q[4])})`;
+  svg.querySelectorAll("rect[data-r]").forEach(el => { const r = rows[+el.dataset.r];
+    el.addEventListener("mousemove", e => showTip(e, `<b>${r.lab}</b><br>` + subs.map(([sub, lab]) =>
+      `${lab.replace(/ \(.*/, "")}: median ${qtxt(S_[sub][r.g].q)}; typical size ${fac(S_[sub][r.g].mean_abs)}`).join("<br>")));
+    el.addEventListener("mouseleave", hideTip); });
+  $("fxTable").querySelector("thead").innerHTML = `<tr><th>Input</th><th class="n">Typical size, all</th><th class="n">Median (5–95%), all</th>` +
+    `<th class="n">Typical size, top 5%</th><th class="n">Median (5–95%), top 5%</th></tr>`;
+  $("fxTable").querySelector("tbody").innerHTML = rows.map(r =>
+    `<tr><td>${r.lab}</td><td class="n">×${S_.all[r.g].mean_abs.toFixed(2)}</td><td class="n">${qtxt(S_.all[r.g].q)}</td>` +
+    `<td class="n">×${S_.top5[r.g].mean_abs.toFixed(2)}</td><td class="n">${qtxt(S_.top5[r.g].q)}</td></tr>`).join("") +
+    `<tr><td colspan="5" class="desc">Typical size = e^(mean |log factor|): how far the input moves predictions, up or down.</td></tr>`;
 }
 // ---- Model comparison tab (bootstrap over municipalities; nowcast draws) ---------------------------
 // display names; the first three comparisons of each mode are drawn, coloured by role (fixed order)

@@ -29,6 +29,7 @@ Rscript "$here/app/prepare_app_data.R" \
 Rscript "$here/app/prepare_realtime_data.R"
 conda run -n malaria-dl python "$here/dl/predict_realtime.py" --run "$here/$dl" \
   --inputs "$HOME/pixelMalariaBrazil_secrets/realtime/transformer_inputs_2024.csv.gz"
+conda run -n malaria-dl python "$here/dl/explain_holdout.py" --run "$here/$dl"
 conda run -n malaria-dl python "$here/dl/compare.py" --inla "$here/$inla/holdout_2024" --dl "$here/$dl/holdout_2024"
 conda run -n malaria-dl python "$here/dl/bootstrap_compare.py" --inla "$here/$inla/holdout_2024" --dl "$here/$dl/holdout_2024"
 conda run -n malaria-dl python "$here/dl/bootstrap_compare.py" --inla "$here/$inla/holdout_2024" \
