@@ -19,6 +19,16 @@ locality's distance, within the municipality; isolated villages anywhere in it).
 secret key; the key and the code-to-locality mapping stay in the secrets folder (see
 `app/prepare_app_data.R`).
 
+## Docs
+
+| Doc | What it covers |
+|---|---|
+| [docs/app_tour.md](docs/app_tour.md) | Screenshot tour of the targeting page (public version), and how the public copy protects localities |
+| [docs/known_at_the_time.md](docs/known_at_the_time.md) | What is known on each plan date (the 10th): publication lag of MapBiomas Alerta deforestation and mining, how fitting and real-time plans differ, the two training/real-time discrepancies, why Alerta is not nowcast |
+| [docs/mining_ablation.md](docs/mining_ablation.md) | Adding mining to both models: data (annual garimpo map, Alerta illegal-mining clearings), distance-weighted features, the new variables, timing, the runs and how they are compared |
+| [pipeline/README.md](pipeline/README.md) | Real-time data pipeline: Earth Engine pulls, SIVEP cases and nowcast, building next month's model data |
+| [dl/README.md](dl/README.md) | The transformer: inputs, training, hold-out and real-time predictions |
+
 ## Layout
 
 | Folder | What it holds |
