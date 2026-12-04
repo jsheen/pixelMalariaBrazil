@@ -2,8 +2,9 @@
 
 Screenshots of the **public version** of the page, live at <https://justin-sheen.net/pixelMalariaBrazil/>.
 It shows each model's predictions for every locality and month of the 2024 hold-out year (both models were fitted to
-2004–2023), but no case counts. Localities appear as random codes, and map points are displaced at random (see
-[Privacy](#privacy) below). The full page, with observed counts and true locations, runs only on the project's own
+2004–2023), but no case counts. Localities appear as random codes, and each map point is placed at random within its
+municipality (see [Privacy](#privacy) below), so the map shows where risk is concentrated by municipality, not where
+the villages are. The full page, with observed counts and true locations, runs only on the project's own
 machine (`app/index.html` with `app/data/`).
 
 ## Targeting tab
@@ -88,12 +89,12 @@ The public page is built by `app/build_public.py`. It has:
 - **No case counts:** no observed counts for each locality and month, no counts entered by the 10th, no nowcast and no
   case history. Plans are scored only in aggregate, in the Compare tab.
 - **Localities as random codes.** The mapping back to SIVEP localities is kept with the data, outside the repository.
-- **Map points displaced at random** (adaptive geomasking):
-  - Each point moves by up to the distance to its 20th-nearest locality (1–25 km), staying inside its municipality.
-  - Isolated villages, where that still leaves the point closest to its own village, are placed anywhere in their
-    municipality.
-  - The random seed is kept with the data, so the displacements can't be recomputed.
-- **No mining-alert positions,** because they would narrow down where nearby localities are.
+- **No village positions.** Every locality's dot is a random point anywhere in its municipality, so it says no more
+  than "a locality in municipality X", which the page states anyway. The point's position within the municipality is
+  independent of where the village is.
+- **A secret key.** The random points and the codes are derived from a 256-bit secret key (HMAC-SHA256 of each
+  locality's id), kept with the data, so they can't be recomputed, and the key can't be found by trying them all.
+- **No mining alerts,** because linking alerts, which are public, to localities would show where those localities are.
 
 Predictions are rounded so they can't be inverted exactly to recover counts. They still show, by design, roughly where
 risk is concentrated.

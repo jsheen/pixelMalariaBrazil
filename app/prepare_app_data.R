@@ -76,73 +76,47 @@ locs <- st_read(file.path(root, "shapefile/locs_sf"), quiet = TRUE)
 locs$unique_id <- as.character(locs$unique_id)
 locs <- locs[match(ids, locs$unique_id), ]
 if (anyNA(locs$unique_id)) stop(sum(is.na(locs$unique_id)), " ids not in shapefile/locs_sf")
-# The public page's map (app/build_public.py) shows each locality displaced at random, by adaptive donut geomasking: each point moves in a random
-# direction by a distance between R/4 and R (uniform over that ring's area), where R is the distance to the locality's
-# JITTER_K-th nearest locality (default 20), bounded by JITTER_KM_MIN and JITTER_KM_MAX (default 1-25 km). So an
-# isolated village moves further than one in a cluster, and about k localities lie as close to the map point as the real
-# one. Each point stays inside its own municipality (redrawn, then the ring shrunk, if it lands outside). The random
-# numbers come from a seed kept with the data (JITTER_SEED_FILE, created once), not in the code: with a seed in a public
-# repository anyone could recompute the displacements and undo them. The same seed gives the same map on every build, so
-# rebuilt pages can't be averaged to recover the true points.
-jit_k <- as.integer(Sys.getenv("JITTER_K", "20"))
-jit_min <- as.numeric(Sys.getenv("JITTER_KM_MIN", "1")); jit_max <- as.numeric(Sys.getenv("JITTER_KM_MAX", "25"))
-seed_file <- Sys.getenv("JITTER_SEED_FILE", path.expand("~/pixelMalariaBrazil_secrets/jitter_seed.txt"))
-if (!file.exists(seed_file)) writeLines(as.character(sample.int(.Machine$integer.max, 1)), seed_file)
-set.seed(as.integer(readLines(seed_file, n = 1)))
-c0 <- st_coordinates(st_transform(locs, 5880))                         # SIRGAS 2000 / Brazil Polyconic, metres
-R <- pmin(pmax(dbscan::kNN(c0, k = jit_k)$dist[, jit_k], 1000 * jit_min), 1000 * jit_max)
-mun_poly <- st_transform(readRDS(file.path(root, "shapefile/legal_amazon_municipalities.rds")), 5880)
-mun_poly <- st_make_valid(mun_poly)
-mun_of <- match(as.integer(locs$MUN_IBGE), as.integer(floor(as.numeric(mun_poly$code_muni) / 10)))
-xy_m <- matrix(NA_real_, nrow(locs), 2); todo <- seq_len(nrow(locs)); scale <- 1
-for (attempt in 1:60) {
-  if (!length(todo)) break
-  if (attempt %% 15 == 0) scale <- scale * 0.7                         # shrink the ring if points keep landing outside
-  Rt <- pmax(R[todo] * scale, 1000 * jit_min)
-  ang <- runif(length(todo), 0, 2 * pi); rr <- sqrt(runif(length(todo), (Rt / 4)^2, Rt^2))
-  cand <- cbind(c0[todo, 1] + rr * cos(ang), c0[todo, 2] + rr * sin(ang))
-  ok <- is.na(mun_of[todo])
-  has <- which(!ok)
-  if (length(has)) {
-    pts <- st_as_sf(data.frame(x = cand[has, 1], y = cand[has, 2]), coords = c("x", "y"), crs = 5880)
-    hit <- st_intersects(pts, mun_poly)                                 # municipalities each candidate falls in
-    ok[has] <- mapply(function(h, m) m %in% h, hit, mun_of[todo[has]])
-  }
-  xy_m[todo[ok], ] <- cand[ok, ]; todo <- todo[!ok]
+# Masking for the public page (app/build_public.py). This local page shows true locations; the public page gets
+# lat_pub / lon_pub only: for every locality, a random point anywhere in its municipality, so a dot says no more than
+# "a locality in municipality X", which the page states anyway. Localities appear on both pages as codes, not names or
+# SIVEP ids (SIVEP is public, so its ids lead back to the village); the mapping stays with the data (LOCALITY_CODES) and
+# the other app/dl scripts read it to line their outputs up with the page.
+# The randomness for both comes from a 256-bit secret key kept with the data (PUBLIC_MASK_KEY, created once) through
+# HMAC-SHA256 of each locality's id, not from R's 32-bit seed: the code is public, and a 32-bit seed could be found by
+# trying them all, which would undo the placement and the codes. The same key gives the same map and codes every build,
+# so rebuilt pages can't be averaged to recover anything.
+key_file <- Sys.getenv("PUBLIC_MASK_KEY", path.expand("~/pixelMalariaBrazil_secrets/public_mask_key.txt"))
+if (!file.exists(key_file)) { writeLines(paste(as.character(openssl::rand_bytes(32)), collapse = ""), key_file); Sys.chmod(key_file, "600") }
+mask_key <- readLines(key_file, n = 1)
+hmac_u <- function(msg) {                                              # uniform [0, 1) from HMAC-SHA256(key, msg)
+  h <- as.character(openssl::sha256(msg, key = mask_key))
+  vapply(substr(h, 1, 13), function(x) strtoi(substr(x, 1, 6), 16L) * 16^7 + strtoi(substr(x, 7, 13), 16L), numeric(1)) / 16^13
 }
-n_free <- length(todo)                                                 # e.g. a locality whose own point lies outside
-if (n_free) {                                                          # its municipality's polygon: jitter unconstrained
-  ang <- runif(n_free, 0, 2 * pi); rr <- sqrt(runif(n_free, (R[todo] / 4)^2, R[todo]^2))
-  xy_m[todo, ] <- cbind(c0[todo, 1] + rr * cos(ang), c0[todo, 2] + rr * sin(ang))
-}
-moved <- st_as_sf(data.frame(x = xy_m[, 1], y = xy_m[, 2]), coords = c("x", "y"), crs = 5880)
-xy_jit <- st_coordinates(st_transform(moved, 4326))
 xy <- st_coordinates(st_transform(locs, 4326))                          # this (local) page: true locations
-dmv <- sqrt(rowSums((xy_m - c0)^2)) / 1000
-cat(sprintf("Map points jittered (adaptive, k = %d): median %.1f km, 90%% %.1f km, max %.1f km; %d not kept inside their municipality\n",
-            jit_k, median(dmv), quantile(dmv, .9), max(dmv), n_free))
-# For the public page (app/build_public.py) only: localities the jitter still leaves weakly protected, i.e. at most
-# PUBLIC_K (default 2) localities as close to the map point as the real one (mostly isolated villages on rivers), are
-# placed at a random point anywhere in their municipality, so their dot says no more than the municipality label does.
-# Kept here as lat_pub / lon_pub, the only coordinates the public page gets; this local page shows the true points.
-pub_k <- as.integer(Sys.getenv("PUBLIC_K", "2"))
-dtr <- sqrt(rowSums((xy_m - c0)^2))
-nnq <- dbscan::frNN(c0, eps = max(dtr) + 1, query = xy_m, sort = FALSE)
-k_after <- mapply(function(ds, r) sum(ds <= r), nnq$dist, dtr)
-weak <- which(k_after <= pub_k & !is.na(mun_of))
-xy_pub_m <- xy_m
-if (length(weak)) {
-  set.seed(as.integer(readLines(seed_file, n = 1)) + 2L)
-  smp <- st_sample(mun_poly[mun_of[weak], ], size = rep(1L, length(weak)), type = "random", exact = TRUE, by_polygon = FALSE)
-  xy_pub_m[weak, ] <- st_coordinates(smp)[, 1:2]
+c0 <- st_coordinates(st_transform(locs, 5880))                          # SIRGAS 2000 / Brazil Polyconic, metres
+mun_poly <- st_make_valid(st_transform(readRDS(file.path(root, "shapefile/legal_amazon_municipalities.rds")), 5880))
+mun_of <- match(as.integer(locs$MUN_IBGE), as.integer(floor(as.numeric(mun_poly$code_muni) / 10)))
+bb <- t(vapply(st_geometry(mun_poly), function(g) as.numeric(st_bbox(g)), numeric(4)))   # xmin ymin xmax ymax
+xy_pub_m <- matrix(NA_real_, nrow(locs), 2); todo <- which(!is.na(mun_of))
+for (attempt in 1:400) {                                               # rejection sampling in each municipality's box
+  if (!length(todo)) break
+  b <- bb[mun_of[todo], , drop = FALSE]
+  cand <- cbind(b[, 1] + hmac_u(paste0("x:", attempt, ":", ids[todo])) * (b[, 3] - b[, 1]),
+                b[, 2] + hmac_u(paste0("y:", attempt, ":", ids[todo])) * (b[, 4] - b[, 2]))
+  pts <- st_as_sf(data.frame(x = cand[, 1], y = cand[, 2]), coords = c("x", "y"), crs = 5880)
+  ok <- mapply(function(h, m) m %in% h, st_intersects(pts, mun_poly), mun_of[todo])
+  xy_pub_m[todo[ok], ] <- cand[ok, ]; todo <- todo[!ok]
+}
+no_mun <- which(is.na(xy_pub_m[, 1]))                                  # (none expected) no municipality polygon: a random
+if (length(no_mun)) {                                                  # point within 25 km instead
+  a <- 2 * pi * hmac_u(paste0("a:", ids[no_mun])); r <- 25000 * sqrt(hmac_u(paste0("r:", ids[no_mun])))
+  xy_pub_m[no_mun, ] <- cbind(c0[no_mun, 1] + r * cos(a), c0[no_mun, 2] + r * sin(a))
 }
 xy_pub <- st_coordinates(st_transform(st_as_sf(data.frame(x = xy_pub_m[, 1], y = xy_pub_m[, 2]), coords = c("x", "y"), crs = 5880), 4326))
-cat(sprintf("Public page: %d weakly protected localities (<= %d as close) placed anywhere in their municipality\n", length(weak), pub_k))
-# Localities appear on the page as random codes (L + 5 digits), not names or SIVEP ids (SIVEP is public, so its ids
-# lead back to the village). The mapping stays with the data (LOCALITY_CODES); the other app/dl scripts read it to
-# line their outputs up with the page. Codes come from the same secret seed, so they are stable across builds.
-set.seed(as.integer(readLines(seed_file, n = 1)) + 1L)
-codes <- sprintf("L%05d", sample(10000:99999, length(ids)))
+dmv <- sqrt(rowSums((xy_pub_m - c0)^2)) / 1000
+cat(sprintf("Public page: every locality at a random point in its municipality (median %.0f km from the true point; %d without a municipality polygon)\n",
+            median(dmv), length(no_mun)))
+codes <- sprintf("L%05d", 10000L + rank(hmac_u(paste0("code:", ids)), ties.method = "first") - 1L)
 map_file <- Sys.getenv("LOCALITY_CODES", path.expand("~/pixelMalariaBrazil_secrets/app_locality_codes.csv"))
 fwrite(data.table(index = seq_along(ids) - 1L, code = codes, unique_id = ids, name = locs$NM_LOCAL,
                   municipality = as.integer(locs$MUN_IBGE)), map_file)
@@ -216,7 +190,7 @@ out <- list(created = format(Sys.time(), "%Y-%m-%d %H:%M"), buffer_km = 2,
             locs = list(id = codes, mun = as.integer(locs$MUN_IBGE), state = state,
                         lat = round(xy[, 2], 5), lon = round(xy[, 1], 5),
                         lat_pub = round(xy_pub[, 2], 4), lon_pub = round(xy_pub[, 1], 4)),
-            jitter_km = c(jit_min, jit_max), jitter_k = jit_k,
+            public_mask = "random point in the municipality",
             models = unname(models))
 dir.create(file.path(root, "app/data"), showWarnings = FALSE)
 f <- file.path(root, "app/data/app_data.js")
