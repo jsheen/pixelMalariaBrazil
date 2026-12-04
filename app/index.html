@@ -950,6 +950,7 @@ const CT = {   // label, group, how to show the value it multiplies
   "c_log_cases_m12": ["Mean cases, past 12 months", "Case history", x => `${Math.expm1(x).toFixed(1)} per month`],
   "c_zero_lag1": ["No cases last month", "Case history", x => x > 0.5 ? "yes" : "no"],
   "c_case_history": ["Case history (last month and past 12 months)", "Case history", () => "counts not shown in this version"],
+  "c_case_history_mining": ["Case history and mining nearby", "Case history", () => "counts and nearby mining not shown in this version"],
   "c_locality": ["Locality effect", "Locality", () => "persistent local risk, from the fit"],
   "c_z_primary_prop_lag1": ["Primary deforestation, last month", "Landscape", z => sd(z)],
   "c_z_secondary_prop_lag1": ["Secondary deforestation, last month", "Landscape", z => sd(z)],
@@ -1045,7 +1046,8 @@ function openWhyDL(i, m, box, head, XD) {
     let rk = 1, nIn = 0; for (let q = 0; q < N; q++) { if (!inState(q)) continue; const v = score[q * 12 + mi]; if (isNaN(v)) continue; nIn++; if (v > score[j]) rk++; }
     const tgt = current.rankOf.has(j), tot = o.v.total[k];
     const fac = d => { const f = Math.exp(d); return f >= 1 ? `×${f >= 10 ? f.toFixed(0) : f.toFixed(2)}` : `÷${1 / f >= 10 ? (1 / f).toFixed(0) : (1 / f).toFixed(2)}`; };
-    const rows = XD.groups.map(([g, lab]) => ({ lab, d: o.v[g][k] })).sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
+    const hidden = XD.groups.filter(([g]) => !o.v[g]).map(([, lab]) => lab);   // public page: per-locality mining left out
+    const rows = XD.groups.filter(([g]) => o.v[g]).map(([g, lab]) => ({ lab, d: o.v[g][k] })).sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
     const big = rows.filter(r => Math.abs(r.d) >= 0.01), small = rows.filter(r => Math.abs(r.d) < 0.01).map(r => r.lab);
     const maxD = Math.max(0.3, ...big.map(r => Math.abs(r.d)));
     const bars = big.map(r => {
@@ -1067,6 +1069,7 @@ function openWhyDL(i, m, box, head, XD) {
       `<span style="color:#ec4647;font-weight:600">Red raises</span>, <span style="color:#257de0;font-weight:600">blue lowers</span>.</div>` +
       `<table>${bars}</table>` +
       (small.length ? `<div class="same">Under 1% effect: ${small.join(", ")}.</div>` : "") +
+      (hidden.length ? `<div class="same">Not shown per locality in this version: ${hidden.join(", ")} (nearby mining could help locate a locality); its overall effect is on the Effects tab.</div>` : "") +
       `<div class="same">The transformer isn't a sum of terms, so these effects don't multiply out to the total (${fac(tot)}): inputs interact, e.g. past cases matter more in some places than others. ` +
       `"Cases" covers the 23 months before last month too; "Locality effect" is what the model learned about this locality beyond its inputs. Month of year and El Niño are the same for every locality, so they don't change the ranking.</div>`;
   });

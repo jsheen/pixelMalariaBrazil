@@ -15,7 +15,9 @@ The local page (app/index.html with app/data/) is left as it is. The copy writte
             (history.js), mining alerts (their true positions would narrow down nearby jittered localities),
             local file paths
   merged    INLA's three case-history terms into one "case history" contribution (so the counts behind them
-            can't be read back from the "why this locality" panel)
+            can't be read back from the "why this locality" panel), together with its two mining terms; the
+            transformer's per-locality "mining nearby" effect is left out (nearby mining could be matched against
+            the public mining maps to narrow down where a locality is)
   rounded   predictions to 3 significant digits and contributions and real-time changes to 2 decimals, so
             they can't be inverted exactly to recover counts
   kept      predictions, ranks, input effects, the Compare tab's aggregate scores, state-level reporting delays,
@@ -32,6 +34,10 @@ from pathlib import Path
 
 APP = Path(__file__).resolve().parent
 CASE_TERMS = ["c_log_cases_lag1", "c_log_cases_m12", "c_zero_lag1"]
+# nearby mining per locality-month (distance-weighted garimpo and Alerta clearings, which are public) could be matched
+# against the public mining maps to narrow down where a locality is: merged with the case history (INLA), or left out
+# of the per-locality breakdown (transformer); the aggregate effects stay on the Effects tab
+MINE_TERMS = ["c_z_mine_map_w10", "c_z_mine_alerta_w10"]
 
 
 def load(path):
@@ -92,28 +98,30 @@ def main():
                 y["p0"] = [sig(v) for v in y["p0"]]
         c = m.get("contrib")
         if c:
-            idx = [c["terms"].index(t) for t in CASE_TERMS if t in c["terms"]]
+            merged = CASE_TERMS + MINE_TERMS
+            idx = [c["terms"].index(t) for t in merged if t in c["terms"]]
+            name = "c_case_history_mining" if any(t in c["terms"] for t in MINE_TERMS) else "c_case_history"
             keep = [i for i in range(len(c["terms"])) if i not in idx]
             merged_mean = [round(sum(c["mean"][i][k] for i in idx), 2) for k in range(12)]
-            c["terms"] = [c["terms"][i] for i in keep] + ["c_case_history"]
+            c["terms"] = [c["terms"][i] for i in keep] + [name]
             c["coef"] = [c["coef"][i] for i in keep] + [None]
             c["mean"] = [rnd(c["mean"][i]) for i in keep] + [merged_mean]
             key = c["key"]
             for f in sorted(src.glob(f"contrib/{key}_*.js")):
                 h, o = load(f)
                 v = o["v"]
-                case = [round(sum(v[t][q] for t in CASE_TERMS if t in v), 2) for q in range(len(o["li"]))]
-                for t in CASE_TERMS:
+                case = [round(sum(v[t][q] for t in merged if t in v), 2) for q in range(len(o["li"]))]
+                for t in merged:
                     v.pop(t, None)
                 o["v"] = {t: rnd(a) for t, a in v.items()}
-                o["v"]["c_case_history"] = case
+                o["v"][name] = case
                 dump(out / "data/contrib" / f.name, h, o, ");")
     dump(out / "data/app_data.js", head, d)
 
     # transformer explanations (the run with mining): rounded
     for f in sorted(src.glob("contrib/dlm_*.js")):
         h, o = load(f)
-        o["v"] = {g: rnd(a) for g, a in o["v"].items()}
+        o["v"] = {g: rnd(a) for g, a in o["v"].items() if g != "mining"}
         dump(out / "data/contrib" / f.name, h, o, ");")
     shutil.copy(src / "explain_dl_mining.js", out / "data/explain_dl_mining.js")
 
