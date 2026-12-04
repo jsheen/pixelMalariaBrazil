@@ -36,6 +36,21 @@ So an illegal-mining clearing can be primary or secondary forest, and it counts 
 mining inputs. Garimpo (artisanal mining) can be legal or illegal; Alerta's illegal-mining label is about legal
 status, not the type of mining.
 
+**The two mining inputs use different labels**, so they measure overlapping but different things:
+
+| | Annual map (`mine_map_*`) | Alerta (`mine_alerta_*`) |
+|---|---|---|
+| Label used | Garimpo (type of mining), legal or illegal | Illegal mining (legal status), any type |
+| Left out | Industrial mining | Legal mining: 830 alerts, 10,722 ha in Brazil (453 alerts in the Legal Amazon) |
+| What it measures | Established mining: all garimpo in the previous year's map (2,523 km² in 2019, 3,884 km² in 2023) | New clearings: 8,117 illegal-mining alerts, 45,685 ha, 2019–2024 |
+| Timing | The previous year's map, the same all year | Detected in the past 12 months; in real time, only those published by the 10th |
+
+They mostly agree: 83% of the illegal-mining clearing area detected in 2019–2023 (34,000 of 40,900 ha) lies in a
+300 m cell that the annual map classifies as garimpo in the year of detection or the next. The rest is illegal
+mining the map doesn't call garimpo (industrial-type sites, or clearings too small or recent for the map). In the
+other direction, the map's garimpo includes legal garimpo and sites with no new clearing, which the Alerta input
+doesn't see. Both inputs are the same in hindsight and in real time except for what counts as known.
+
 ## Why distance weighting, not the 2 km buffer
 
 The other covariates use each locality's 2 km buffer, which matches the mosquito pathway (*An. darlingi* mostly
