@@ -8,13 +8,17 @@ between what the models were trained on and what they get in real time, and how 
 
 | Period | Role | Each month's deforestation (and Alerta mining) |
 |---|---|---|
-| 2003–2023 | **Fitting** the models | **Fully known**: every clearing detected that month counts, however late it was published |
+| 2003–2023 | **Fitting** the models | **Fully known**: every clearing detected that month counts, however late it was published (so do cases, however late they were entered in SIVEP) |
 | 2024, hold-out | Evaluation in hindsight | Fully known, as in fitting |
 | 2024, real-time plans | Evaluation as a programme would face it | **As known on the 10th**: only clearings published by then count (`app/prepare_realtime_data.R`) |
 
 The real-time plans use the hold-out fits, with their inputs swapped for what was known on each plan date; nothing
 is refitted. A clearing counts towards a month only if it was **detected** that month and **published** by the plan
 date: for a plan on 10 March 2024, "last month" means clearings detected in February and published by 10 March.
+
+In real time, the 2024 plans use cases as entered by the 10th plus a nowcast, whose entry delays are learnt from
+2023 (complete by then, so that part is honest). The fit itself is not: a programme refitting on 10 January 2024
+would have had incomplete late-2023 cases and Alerta clearings, and no 2023 annual maps (see "Annual layers").
 
 ## The publication lag
 
