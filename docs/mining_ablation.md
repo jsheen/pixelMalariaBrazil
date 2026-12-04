@@ -42,7 +42,25 @@ log(1 + hectares). How the pieces are made from the two sources is described bel
 
 With s = 10 km, 79% of illegal-mining clearing area enters at least one locality's input (against 10% within 2 km),
 at an average weight of 0.41 at its nearest locality. The rest lies more than 50 km from any registered locality,
-mostly remote garimpo in Pará and Amazonas. See [known_at_the_time.md](known_at_the_time.md) for the table by state.
+mostly remote garimpo in Pará and Amazonas.
+
+**Illegal-mining clearing area captured by the 10 km input**, by state (Alerta, 2019–2024; weight at the nearest
+locality):
+
+| State | Area | Enters any input (≤ 50 km) | Weight ≥ ½ (≤ 10 km) | ¼–½ (10–20 km) | < ¼ (20–50 km) | 0 (> 50 km) | Mean weight |
+|---|---|---|---|---|---|---|---|
+| **All** | 44,048 ha | **79%** | 42% | 21% | 15% | 21% | **0.41** |
+| Pará | 35,271 ha | 78% | 43% | 21% | 14% | 22% | 0.41 |
+| Mato Grosso | 3,212 ha | 78% | 34% | 33% | 11% | 22% | 0.40 |
+| Amazonas | 2,590 ha | 72% | 27% | 7% | 37% | 28% | 0.27 |
+| Roraima | 1,703 ha | 100% | 64% | 26% | 10% | 0% | 0.62 |
+| Amapá | 514 ha | 100% | 97% | 1% | 1% | 0% | 0.82 |
+| Rondônia | 373 ha | 100% | 45% | 20% | 35% | 0% | 0.46 |
+| Acre | 302 ha | 87% | 17% | 29% | 42% | 13% | 0.28 |
+
+Mining more than 50 km from any registered locality enters no input; cases from there reach the data only if they
+are recorded at a registered locality. The transformer's 25 km scale has the same cut-off but weights distant
+mining more (a piece 40 km away counts at a third, rather than 1/16).
 
 ## How the features are built
 
@@ -140,7 +158,7 @@ marker.
 
 In real time, the 12-month Alerta input averages 84% of its hold-out value (1.20 vs 1.43 ha at 10 km). The
 real-time plans use the hold-out fits with their inputs swapped for what was known, as for deforestation; the same
-caveat about training on complete data applies ([known_at_the_time.md](known_at_the_time.md), discrepancy 1).
+caveat about training on complete data applies ([known_at_the_time.md](known_at_the_time.md), mismatch 1).
 
 ## How the runs are compared
 
