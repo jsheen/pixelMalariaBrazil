@@ -5,6 +5,7 @@
 Then commit the folder's changes (git -C OUT add -A && git -C OUT commit -m update) and push it with GitHub Desktop.
 
 The local page (app/index.html with app/data/) is left as it is. The copy written to OUT has:
+  moved     localities the jitter leaves weakly protected (isolated villages) to anywhere in their municipality
   removed   observed cases and last month's cases per locality-month (app_data.js), cases as entered by the 10th,
             the nowcast and the planning-window cases (realtime.js), which localities had cases in 2019-2023
             (history.js), mining alerts (their true positions would narrow down nearby jittered localities),
@@ -55,6 +56,8 @@ def main():
         raise SystemExit("--out must not be the app folder")
     # replace the site's files but keep its git folder (.git), so the update is an ordinary commit to push
     # from GitHub Desktop (the folder is the gh-pages branch of jsheen/pixelMalariaBrazil)
+    if '"lat_pub"' not in (APP / "data/app_data.js").read_text():
+        raise SystemExit("app_data.js has no public coordinates (lat_pub): rerun app/prepare_app_data.R")
     out.mkdir(parents=True, exist_ok=True)
     for f in out.iterdir():
         if f.name != ".git":
@@ -66,6 +69,8 @@ def main():
 
     # predictions: no counts, rounded; no local paths
     head, d = load(src / "app_data.js")
+    L = d["locs"]                                       # public coordinates: isolated villages anywhere in their municipality
+    L["lat"], L["lon"] = L.pop("lat_pub"), L.pop("lon_pub")
     for m in d["models"]:
         for k in ("sources", "irr_source"):
             m.pop(k, None)

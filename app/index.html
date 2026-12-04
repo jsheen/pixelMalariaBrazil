@@ -837,7 +837,7 @@ function getVar(v) { return getComputedStyle(document.documentElement).getProper
 // ---------- export ----------
 $("export").addEventListener("click", () => {
   const { exp } = arrays(), P = plan(), y = yearData(), m = model();
-  const lines = ["model,year,month,rank,locality_code,municipality,municipality_ibge,state,lat_jittered,lon_jittered,expected_cases,p_at_least_k,k" + (PUB ? "" : ",observed_cases,cases_last_month")];
+  const lines = ["model,year,month,rank,locality_code,municipality,municipality_ibge,state," + (PUB ? "lat_masked,lon_masked" : "lat,lon") + ",expected_cases,p_at_least_k,k" + (PUB ? "" : ",observed_cases,cases_last_month")];
   P.chosen.forEach((js, mi) => js.forEach((j, r) => {
     const i = Math.floor(j / 12);
     lines.push([m.label, S.year, mi + 1, r + 1, L_.id[i], `"${String(munName(L_.mun[i])).replace(/"/g, '""')}"`, L_.mun[i], L_.state[i],

@@ -76,7 +76,7 @@ locs <- st_read(file.path(root, "shapefile/locs_sf"), quiet = TRUE)
 locs$unique_id <- as.character(locs$unique_id)
 locs <- locs[match(ids, locs$unique_id), ]
 if (anyNA(locs$unique_id)) stop(sum(is.na(locs$unique_id)), " ids not in shapefile/locs_sf")
-# The page's map shows each locality displaced at random, by adaptive donut geomasking: each point moves in a random
+# The public page's map (app/build_public.py) shows each locality displaced at random, by adaptive donut geomasking: each point moves in a random
 # direction by a distance between R/4 and R (uniform over that ring's area), where R is the distance to the locality's
 # JITTER_K-th nearest locality (default 20), bounded by JITTER_KM_MIN and JITTER_KM_MAX (default 1-25 km). So an
 # isolated village moves further than one in a cluster, and about k localities lie as close to the map point as the real
@@ -116,10 +116,28 @@ if (n_free) {                                                          # its mun
   xy_m[todo, ] <- cbind(c0[todo, 1] + rr * cos(ang), c0[todo, 2] + rr * sin(ang))
 }
 moved <- st_as_sf(data.frame(x = xy_m[, 1], y = xy_m[, 2]), coords = c("x", "y"), crs = 5880)
-xy <- st_coordinates(st_transform(moved, 4326))
+xy_jit <- st_coordinates(st_transform(moved, 4326))
+xy <- st_coordinates(st_transform(locs, 4326))                          # this (local) page: true locations
 dmv <- sqrt(rowSums((xy_m - c0)^2)) / 1000
 cat(sprintf("Map points jittered (adaptive, k = %d): median %.1f km, 90%% %.1f km, max %.1f km; %d not kept inside their municipality\n",
             jit_k, median(dmv), quantile(dmv, .9), max(dmv), n_free))
+# For the public page (app/build_public.py) only: localities the jitter still leaves weakly protected, i.e. at most
+# PUBLIC_K (default 2) localities as close to the map point as the real one (mostly isolated villages on rivers), are
+# placed at a random point anywhere in their municipality, so their dot says no more than the municipality label does.
+# Kept here as lat_pub / lon_pub, the only coordinates the public page gets; this local page shows the true points.
+pub_k <- as.integer(Sys.getenv("PUBLIC_K", "2"))
+dtr <- sqrt(rowSums((xy_m - c0)^2))
+nnq <- dbscan::frNN(c0, eps = max(dtr) + 1, query = xy_m, sort = FALSE)
+k_after <- mapply(function(ds, r) sum(ds <= r), nnq$dist, dtr)
+weak <- which(k_after <= pub_k & !is.na(mun_of))
+xy_pub_m <- xy_m
+if (length(weak)) {
+  set.seed(as.integer(readLines(seed_file, n = 1)) + 2L)
+  smp <- st_sample(mun_poly[mun_of[weak], ], size = rep(1L, length(weak)), type = "random", exact = TRUE, by_polygon = FALSE)
+  xy_pub_m[weak, ] <- st_coordinates(smp)[, 1:2]
+}
+xy_pub <- st_coordinates(st_transform(st_as_sf(data.frame(x = xy_pub_m[, 1], y = xy_pub_m[, 2]), coords = c("x", "y"), crs = 5880), 4326))
+cat(sprintf("Public page: %d weakly protected localities (<= %d as close) placed anywhere in their municipality\n", length(weak), pub_k))
 # Localities appear on the page as random codes (L + 5 digits), not names or SIVEP ids (SIVEP is public, so its ids
 # lead back to the village). The mapping stays with the data (LOCALITY_CODES); the other app/dl scripts read it to
 # line their outputs up with the page. Codes come from the same secret seed, so they are stable across builds.
@@ -196,7 +214,8 @@ for (r in runs) {
 
 out <- list(created = format(Sys.time(), "%Y-%m-%d %H:%M"), buffer_km = 2,
             locs = list(id = codes, mun = as.integer(locs$MUN_IBGE), state = state,
-                        lat = round(xy[, 2], 4), lon = round(xy[, 1], 4)),
+                        lat = round(xy[, 2], 5), lon = round(xy[, 1], 5),
+                        lat_pub = round(xy_pub[, 2], 4), lon_pub = round(xy_pub[, 1], 4)),
             jitter_km = c(jit_min, jit_max), jitter_k = jit_k,
             models = unname(models))
 dir.create(file.path(root, "app/data"), showWarnings = FALSE)

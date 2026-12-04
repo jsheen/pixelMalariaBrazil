@@ -1,12 +1,20 @@
 # Locality-level malaria models, Brazilian Legal Amazon
 
+Monthly malaria hotspot targeting for 15,221 localities: INLA and transformer forecasts of each locality's cases,
+used to choose which localities to visit each month. Public version of the targeting page (no case counts):
+<https://justin-sheen.net/pixelMalariaBrazil/> · [tour with screenshots](docs/app_tour.md)
+
+![The targeting page when it opens](docs/img/targeting.png)
+
 Data (`~/pixelMalariaBrazil_secrets/`) is kept outside the repository.
 So are the model results, the locality shapefile (`shapefile/locs_sf`, `shapefile/LOCAINF.csv`) and locality-level
 checks: `data/`, `results/`, `shapefile/locs_sf`, `shapefile/LOCAINF.csv` and `prelim/unaccounted/` are links into
 that folder (git-ignored), so the scripts' paths work unchanged. To set up a machine, make the same links, e.g.
 `ln -s ~/pixelMalariaBrazil_secrets/results results`.
-The targeting page (`app/`) shows localities by random code and displaces each point 1-5 km at random; the
-code-to-locality mapping and the seed stay in the secrets folder (see `app/prepare_app_data.R`).
+The targeting page (`app/`) shows localities by random code. The local page shows their true locations; the public
+copy (`app/build_public.py`) has no case counts and displaces each point at random (adaptive, up to the 20th-nearest
+locality's distance, within the municipality). The code-to-locality mapping and the seed stay in the secrets folder
+(see `app/prepare_app_data.R`).
 
 ## Layout
 
@@ -37,7 +45,7 @@ Run order: `targeting_outsample.R` before `maps_nb.R`; `targeting_outsample_nb.R
 
 ## Targeting app
 
-Open `file:///Users/jsheen/pixelMalariaBrazil/app/index.html` in Chrome (bookmark it). No server needed; only the basemap needs internet.
+Open `app/index.html` in Chrome (bookmark it). No server needed; only the basemap needs internet.
 It maps each locality's 2 km buffer by predicted cases or P(≥ k cases) per month, and picks the localities
 to visit under a monthly budget. `app/pull_from_cluster.sh` pulls the case-lag results and rebuilds
 `app/data/app_data.js` with `app/prepare_app_data.R`. The app data holds case counts and stays local (git-ignored).
