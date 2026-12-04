@@ -132,6 +132,8 @@ with later imagery, so "the 2023 map" is 2023 as seen today.
 
 ## Mining (being added)
 
+The full design of the mining ablation is in [mining_ablation.md](mining_ablation.md).
+
 Mining enters both models from two sources:
 
 | Source | What it measures | Timing |
