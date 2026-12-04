@@ -3,6 +3,9 @@
     python3 app/build_public.py [--out ~/pixelMalariaBrazil_public_site]
 
 Then commit the folder's changes (git -C OUT add -A && git -C OUT commit -m update) and push it with GitHub Desktop.
+The branch's history is public: an ordinary commit is fine while the masking settings stay the same (the seeded
+jitter gives the same points every build), but after changing them (JITTER_*, PUBLIC_K, what is removed), replace the
+branch with a single commit (git checkout --orphan) so the older, less protected versions are not left in its history.
 
 The local page (app/index.html with app/data/) is left as it is. The copy written to OUT has:
   moved     localities the jitter leaves weakly protected (isolated villages) to anywhere in their municipality
