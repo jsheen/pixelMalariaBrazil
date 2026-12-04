@@ -84,7 +84,7 @@ cat("Case lags:", case_lags, " Lags only:", lags_only, "\n")
 mining <- Sys.getenv("MINING") == "1"
 if (mining) {
   out_dir <- paste0(out_dir, "mining/")
-  mf <- fread(file.path(data_dir, "mining_features.csv.gz"), select = c("unique_id", "year", "month", "mine_map_w10", "mine_alerta_w10"))
+  mf <- fread(cmd = paste("gzip -dc", shQuote(path.expand(file.path(data_dir, "mining_features.csv.gz")))), select = c("unique_id", "year", "month", "mine_map_w10", "mine_alerta_w10"))
   mf[, unique_id := as.character(unique_id)]
   merged <- merge(merged, mf, by = c("unique_id", "year", "month"), all.x = TRUE)
   merged[is.na(mine_map_w10), mine_map_w10 := 0][is.na(mine_alerta_w10), mine_alerta_w10 := 0]

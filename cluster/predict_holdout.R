@@ -61,7 +61,7 @@ cat("Data:", file.path(data_dir, "merged.csv"), "\nFit trained on years up to", 
 merged <- fread(file.path(data_dir, "merged.csv"))
 if (any(startsWith(prep$fixed_vars, "mine_"))) {              # a MINING=1 fit: add its mining terms
   mv <- grep("^mine_", prep$fixed_vars, value = TRUE)
-  mf <- fread(file.path(data_dir, "mining_features.csv.gz"), select = c("unique_id", "year", "month", mv))
+  mf <- fread(cmd = paste("gzip -dc", shQuote(path.expand(file.path(data_dir, "mining_features.csv.gz")))), select = c("unique_id", "year", "month", mv))
   mf[, unique_id := as.character(unique_id)]
   merged[, unique_id := as.character(unique_id)]
   merged <- merge(merged, mf, by = c("unique_id", "year", "month"), all.x = TRUE)
