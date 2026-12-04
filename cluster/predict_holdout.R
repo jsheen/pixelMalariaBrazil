@@ -34,7 +34,7 @@
 # =================================================================
 library(data.table)
 
-data_dir  <- Sys.getenv("DATA_DIR", "~/pixelMalariaBrazil_secrets")
+data_dir  <- Sys.getenv("DATA_DIR", "~/pixelMalariaBrazil_secrets/twokm")
 out_dir   <- paste0(sub("/+$", "", Sys.getenv("OUT_DIR")), "/")
 test_year <- as.integer(Sys.getenv("TEST_YEAR", "2024"))
 map_budgets <- as.numeric(strsplit(Sys.getenv("MAP_BUDGETS", "0.05"), ",")[[1]])

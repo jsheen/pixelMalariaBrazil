@@ -34,7 +34,7 @@
 library(data.table)
 library(INLA)
 
-data_dir  <- Sys.getenv("DATA_DIR", "~/pixelMalariaBrazil_secrets")
+data_dir  <- Sys.getenv("DATA_DIR", "~/pixelMalariaBrazil_secrets/twokm")
 out_dir   <- paste0(sub("/+$", "", Sys.getenv("OUT_DIR", "~/pixelMalariaBrazil/results/locality_models")), "/")
 n_samples <- as.integer(Sys.getenv("N_SAMPLES", "200"))
 n_cpu     <- as.integer(Sys.getenv("SLURM_CPUS_PER_TASK", "4"))

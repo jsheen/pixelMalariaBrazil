@@ -34,7 +34,7 @@ cat("Running:", paste(amazon_states, collapse = ", "), "\n")
 # 15,993 instead of 16,002 localities: 9 had no ERA5-Land climate data
 # Data and output folders can be set at submission (defaults = original 7 km run):
 #   DATA_DIR=$HOME/pixelMalariaBrazil_secrets/twokm  OUT_DIR=$HOME/pixelMalariaBrazil/results/locality_models_2km
-data_dir <- Sys.getenv("DATA_DIR", "~/pixelMalariaBrazil_secrets")
+data_dir <- Sys.getenv("DATA_DIR", "~/pixelMalariaBrazil_secrets/twokm")
 cat("Data:", file.path(data_dir, "merged.csv"), "\n")
 merged <- fread(file.path(data_dir, "merged.csv"))
 merged[, unique_id := as.character(unique_id)]
