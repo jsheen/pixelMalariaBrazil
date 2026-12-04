@@ -37,14 +37,67 @@ nearest locality (5 km in Roraima, 17 km in Pará, where 80% of the clearings ar
 mosquito pathway (most *An. darlingi* stay within 1–2 km); the human pathway reaches tens of kilometres.
 
 So each input is a **distance-weighted area**: every piece of mining counts with weight 0.5^(d / s), where d is
-its distance from the locality's point and s the half-weight distance; nothing beyond 50 km counts. Each Alerta
-polygon is split into points on a 100 m grid, each carrying an equal share of the polygon's area, so each part of a
-large clearing is weighted by its own distance (overlap between polygons is 0.03% of the area). The annual map is
-summarised into 300 m cells, each with its garimpo area. Each input is log(1 + hectares).
+its distance from the locality's point and s the half-weight distance; nothing beyond 50 km counts. Each input is
+log(1 + hectares). How the pieces are made from the two sources is described below.
 
 With s = 10 km, 79% of illegal-mining clearing area enters at least one locality's input (against 10% within 2 km),
 at an average weight of 0.41 at its nearest locality. The rest lies more than 50 km from any registered locality,
 mostly remote garimpo in Pará and Amazonas. See [known_at_the_time.md](known_at_the_time.md) for the table by state.
+
+## How the features are built
+
+Distance weighting needs to know where all the mining is, not only what falls inside each buffer, so both sources
+are first turned into small pieces with a location and an area. The two sources come in different forms (a 30 m
+raster and polygons), so each gets its own step.
+
+### 1. Annual garimpo map: 30 m pixels into 300 m cells
+
+`pipeline/pull_mining_cells.py`, in Earth Engine.
+
+- The MapBiomas Collection 11 mining layer labels each 30 m pixel each year with a code ABCC: A = 1 garimpo,
+  2 industrial; B = 1 exposed soil, 2 revegetated; CC = substance. Garimpo is every pixel with A = 1, exposed or
+  revegetated.
+- For each year 2002–2023, the 30 m pixels are grouped into **300 m cells** (a 10 × 10 block). Each cell's garimpo
+  area is **the share of its 30 m pixels that are garimpo × the cell's area**. (Summing the pixel areas directly
+  in the aggregation undercounted by about 100×; the share method was checked against a direct 30 m sum on a test
+  area around Itaituba and Jacareacanga: 676.5 km² against 676.9 km².)
+- Only cells with garimpo in at least one year are kept: **143,604 cells**. All 22 years are computed in one pass
+  (one band per year) and saved by an Earth Engine export task, because the computation is too long for an
+  interactive request. The export is kept as the asset `mining_cells_2002_2023` in the Earth Engine project, and
+  downloaded as `mining_cells.csv.gz` (year, longitude, latitude, garimpo m²).
+- Each cell is then treated as a point at its centre carrying its garimpo area. A cell's centre is within about
+  210 m of any garimpo inside it.
+
+### 2. Alerta clearings: polygons into 100 m points
+
+`pipeline/mining_features.py`, on the polygons downloaded once into `alerta_mining_polygons.gpkg` (each with its
+detection date, publication date, cause and area).
+
+- The 8,117 polygons labelled illegal mining (2019–2024) are projected to metres (EPSG:5880).
+- A square grid of points **100 m apart** is laid over each polygon, and the points that fall inside it are kept.
+  Each point stands for the 100 m × 100 m square around it (about 1 ha) and carries **an equal share of the
+  polygon's true area**, so each clearing's total area is exact. A polygon too small to contain a grid point
+  becomes a single point at its centre carrying its whole area. Result: **47,826 points**.
+- This is not a raster, but it is equivalent to rasterising the polygons at 100 m: each part of a large clearing
+  gets its own position, so a clearing that runs from 5 to 15 km from a locality counts mostly by its near end. A
+  point is within about 70 m of any part of its square.
+- Overlapping polygons would count the shared area twice; the overlap is 0.03% of the area, so this is ignored.
+- Each point keeps its polygon's **detection month** and its **first plan month**: the first month whose 10th
+  falls on or after the publication date.
+
+### 3. Weighting around each locality
+
+`pipeline/mining_features.py`.
+
+- Each locality is its registered point (EPSG:5880). For each locality, every cell (step 1) and point (step 2)
+  within 50 km is found (k-d tree), and its area is multiplied by 0.5^(d / s), for s = 2, 5, 10 and 25 km. The
+  weighted areas are summed and stored as log(1 + hectares).
+- **Annual map input for year Y:** the cells of the year Y − 1 map, the same value in all 12 months of Y.
+- **Alerta input for month t:** the points detected in months t − 12 to t − 1, from 2020 on (0 before).
+- **Real-time Alerta input for a plan on the 10th of month t:** additionally only the points whose first plan month
+  is t or earlier, computed for each of the 24 months the transformer reads (t − 24 to t − 1).
+- Outputs: `twokm/mining_features.csv.gz` (hold-out and training inputs, 4.0 million locality-months) and
+  `mining_realtime_2024.csv.gz` (real-time Alerta inputs). The whole step takes about 2 minutes.
 
 ## The new variables
 
@@ -126,7 +179,7 @@ To be filled in when the two runs are back.
 
 - **Straight-line distance** ignores rivers, along which miners and supplies travel.
 - **One INLA scale** (10 km) mixes the short-range mosquito pathway and the longer-range human one; it was not
-  tuned, and a reviewer may ask for 5 and 25 km.
+  tuned, and other scales (e.g. 5 and 25 km) were not tested for INLA.
 - **Alerta's legal/illegal label** is an analyst's judgement; some garimpo may be filed under other causes.
 - **Collection 11 revises past years** with later imagery, and annual maps are assumed available from January.
 - **Remote garimpo** more than 50 km from any registered locality enters no input; its cases reach the data only if
