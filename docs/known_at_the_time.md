@@ -14,6 +14,17 @@ discrepancies in the current version between what the models were trained on and
 The models were trained and evaluated on final data. The "as known" rule is applied afterwards: on each plan date,
 the trained models' deforestation inputs are replaced by what had been published by then, without retraining.
 
+In other words, by period:
+
+| Period | Role | Each month's deforestation (and Alerta mining) |
+|---|---|---|
+| 2003–2023 | **Fitting** the models | Treated as **fully known**: every clearing detected that month counts, however late it was published |
+| 2024, hold-out | Evaluation in hindsight | Fully known, as in fitting |
+| 2024, real-time plans | Evaluation as a programme would face it | **As known on the 10th**: only clearings published by then count |
+
+So the models learn on complete clearing data and are then asked, in the real-time plans, to predict from incomplete
+data (discrepancy 1 below).
+
 In the real-time plans, a deforestation input for a month counts a clearing only if both hold:
 
 - it was **detected in that month** (e.g. "last month's deforestation" for a plan on 10 March 2024 means clearings
