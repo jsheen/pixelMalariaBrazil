@@ -1,5 +1,7 @@
 # Locality-level malaria models, Brazilian Legal Amazon
 
+[![CI](https://github.com/jsheen/pixelMalariaBrazil/actions/workflows/ci.yml/badge.svg)](https://github.com/jsheen/pixelMalariaBrazil/actions/workflows/ci.yml)
+
 Monthly malaria hotspot targeting for 15,221 localities: INLA and transformer forecasts of each locality's cases,
 used to choose which localities to visit each month. Public version of the targeting page (no case counts):
 <https://justin-sheen.net/pixelMalariaBrazil/> · [tour with screenshots](docs/app_tour.md)

@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The models need the data and cluster results, which are not in the repository, so CI checks what can be checked
+# without them: every script parses, the page's JavaScript is valid, and no data or locality ids are committed.
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: No data or locality ids in the repository
+        run: .github/scripts/check_no_data.sh
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Python files compile
+        run: git ls-files '*.py' | xargs python -m py_compile
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - name: R files parse
+        run: |
+          git ls-files '*.R' > r_files.txt
+          Rscript -e 'f <- readLines("r_files.txt"); for (x in f) parse(x); cat(length(f), "R files parse\n")'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Page JavaScript is valid
+        run: |
+          python .github/scripts/check_page_js.py page.js
+          node --check page.js
