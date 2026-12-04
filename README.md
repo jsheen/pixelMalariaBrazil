@@ -24,7 +24,7 @@ secret key; the key and the code-to-locality mapping stay in the secrets folder 
 | Folder | What it holds |
 |---|---|
 | `src/data/` | 2 km data build: `0_allocate.R` → `1_merge.R` (writes `merged.csv`), then checks: `2_checkMerged.R`, `2_checkLocIssues.R` (writes the dropped-localities list), `2_checkNeighborGraph.R` (→ `results/graph_checks/`) |
-| `cluster/` | Run on FASRC: `locality_models.R` (fits; `CASE_LAGS=1`, `TRAIN_END_YEAR`, `CONFIG=1` options), `predict_All.R`, `predict_All_samples.R`, `predict_holdout.R` (hold-out years, or `INSAMPLE=1` for a fitted year), `run_locality.sh` |
+| `cluster/` | Run on FASRC: `locality_models.R` (fits; `CASE_LAGS=1`, `TRAIN_END_YEAR`, `CONFIG=1` options), `predict_All.R`, `predict_All_samples.R`, `predict_holdout.R` (hold-out years, or `INSAMPLE=1` for a fitted year), `run_locality.sh`. On FASRC these scripts are kept at the top of `~/pixelMalariaBrazil` (no `cluster/` folder), and jobs are submitted from there; `dl/` keeps its folder |
 | `src/plots/` | Figures, run locally on results copied from the cluster (below) |
 | `app/` | Targeting page, opened in Chrome (see below) |
 | `pipeline/` | Real-time inputs: pulls ERA5-Land, ONI, MapBiomas Alerta and mining; SIVEP cases with a nowcast; builds next month's model data (see `pipeline/README.md`) |
