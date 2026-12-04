@@ -24,12 +24,10 @@ secret key; the key and the code-to-locality mapping stay in the secrets folder 
 | Folder | What it holds |
 |---|---|
 | `src/data/` | 2 km data build: `0_allocate.R` → `1_merge.R` (writes `merged.csv`), then checks: `2_checkMerged.R`, `2_checkLocIssues.R` (writes the dropped-localities list), `2_checkNeighborGraph.R` (→ `results/graph_checks/`) |
-| `src/archive_7km/` | The original 7 km data build, kept to reproduce the 7 km vs 2 km comparison |
 | `cluster/` | Run on FASRC: `locality_models.R` (fits; `CASE_LAGS=1`, `TRAIN_END_YEAR`, `CONFIG=1` options), `predict_All.R`, `predict_All_samples.R`, `predict_holdout.R` (hold-out years, or `INSAMPLE=1` for a fitted year), `run_locality.sh` |
 | `src/plots/` | Figures, run locally on results copied from the cluster (below) |
 | `app/` | Targeting page, opened in Chrome (see below) |
 | `pipeline/` | Real-time inputs: pulls ERA5-Land, ONI, MapBiomas Alerta and mining; SIVEP cases with a nowcast; builds next month's model data (see `pipeline/README.md`) |
-| `prelim/` | Early exploration |
 
 ## Plot scripts → outputs
 
@@ -61,3 +59,6 @@ on those; the December window uses NOTI25 for January), for the model + nowcast 
 simple last-month ranking. Holds case counts: local only.
 The "Targeted by state" table's "Any case 2019–23" column reads `app/data/history.js`, built by `Rscript app/prepare_history_data.R [FROM TO]`
 from `twokm/merged.csv`: the ids of localities with at least one case in the window (default 2019–2023). Local only.
+
+The original 7 km data build (`src/archive_7km/`) and the early exploration scripts (`prelim/`) were removed;
+they are in the git history up to commit `bb7bc53`.

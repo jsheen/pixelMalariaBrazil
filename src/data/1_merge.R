@@ -1,4 +1,8 @@
 # Libraries
+# Buffers: every locality covariate is measured in a 2 km buffer around the locality. Some data file names
+# below still say "7km" (and the monthly Alerta exports sit in a folder named predict_defo_deter): those are
+# names left over from the original 7 km exports; the files themselves are 2 km (e.g. forest area never
+# exceeds the 12.6 km2 of a 2 km buffer). The names are kept so the paths keep working.
 library(dplyr)
 library(reshape2)
 library(lubridate)
@@ -225,11 +229,11 @@ merged[, lapply(.SD, range, na.rm = TRUE), .SDcols = patterns("_prop$")]
 # ggplot(prop_long[value > 0], aes(value)) +
 #   geom_histogram(bins = 50, fill = "steelblue", colour = "white") +
 #   facet_wrap(~ label, nrow = 1, scales = "free") +
-#   labs(x = "Proportion of 7 km buffer", y = "Locality-months") +
+#   labs(x = "Proportion of 2 km buffer", y = "Locality-months") +
 #   theme_minimal()
 
 # Add conservation area (conservation and indigenous lands)
-buffers <- st_buffer(st_transform(locs, 5880), 2000)   # same 7 km buffers
+buffers <- st_buffer(st_transform(locs, 5880), 2000)   # same 2 km buffers
 st_agr(buffers) <- "constant"
 bb <- st_bbox(buffers)
 

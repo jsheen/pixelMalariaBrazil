@@ -1,4 +1,8 @@
 # Libraries
+# Buffers: every locality covariate is measured in a 2 km buffer around the locality. Some data file names
+# below still say "7km" (and the monthly Alerta exports sit in a folder named predict_defo_deter): those are
+# names left over from the original 7 km exports; the files themselves are 2 km (e.g. forest area never
+# exceeds the 12.6 km2 of a 2 km buffer). The names are kept so the paths keep working.
 library(dplyr)
 library(reshape2)
 library(lubridate)
@@ -91,7 +95,7 @@ lines(years, tots_sec)
 
 # Monthly deforestation 2019-2024 (16,000 localities)
 # =================================================================
-# Locality-level monthly deforestation (MapBiomas Alerta, 7 km buffers)
+# Locality-level monthly deforestation (MapBiomas Alerta, 2 km buffers)
 # 2019-2024, ~16,000 localities
 # =================================================================
 library(data.table)
@@ -131,18 +135,18 @@ ggplot(tot, aes(month, km2, colour = factor(year))) +
   geom_line(linewidth = 0.8) +
   facet_wrap(~ defo_type, scales = "free_y", ncol = 1) +
   scale_x_continuous(breaks = 1:12, labels = month.abb) +
-  labs(x = NULL, y = "Deforestation within 7 km buffers (km²)", colour = "Year") +
+  labs(x = NULL, y = "Deforestation within 2 km buffers (km²)", colour = "Year") +
   theme_minimal()
 annual <- long_full[, .(km2 = sum(deforestation_m2) / 1e6), by = .(year, defo_type)]
 ggplot(annual, aes(factor(year), km2, fill = defo_type)) +
   geom_col(position = "dodge") +
-  labs(x = NULL, y = "Deforestation within 7 km buffers (km²)", fill = NULL) +
+  labs(x = NULL, y = "Deforestation within 2 km buffers (km²)", fill = NULL) +
   theme_minimal()
 tot[, date := as.IDate(sprintf("%d-%02d-01", year, month))]
 ggplot(tot, aes(date, km2, colour = defo_type)) +
   geom_line(linewidth = 0.7) +
   scale_x_date(date_breaks = "1 year", date_labels = "%Y") +
-  labs(x = NULL, y = "Deforestation within 7 km buffers (km²)", colour = NULL) +
+  labs(x = NULL, y = "Deforestation within 2 km buffers (km²)", colour = NULL) +
   theme_minimal()
 realloc_jan2020_wide <- function(d, id = "static_id", cols = type_cols) {
   d <- copy(as.data.table(d))
@@ -191,7 +195,7 @@ plot_realloc_wide <- function(out, cols = type_cols) {
     scale_colour_manual(values = c(Original = "gray60", Redistributed = "firebrick")) +
     scale_linetype_manual(values = c(Original = "dashed", Redistributed = "solid")) +
     scale_x_date(date_breaks = "1 year", date_labels = "%Y") +
-    labs(x = NULL, y = "Deforestation within 7 km buffers (km²)",
+    labs(x = NULL, y = "Deforestation within 2 km buffers (km²)",
          title = "January 2020 redistribution") +
     theme_minimal() + theme(legend.position = "bottom")
 }
@@ -210,7 +214,7 @@ ggplot(profile_ba, aes(month, km2, colour = factor(year))) +
   geom_point(size = 1.5) +
   facet_wrap(~ version, nrow = 1) +
   scale_x_continuous(breaks = 1:12, labels = month.abb) +
-  labs(x = NULL, y = "Total deforestation within 7 km buffers (km²)", colour = "Year",
+  labs(x = NULL, y = "Total deforestation within 2 km buffers (km²)", colour = "Year",
        title = "Monthly profile, all types combined") +
   theme_minimal() +
   theme(axis.text.x = element_text(angle = 45, hjust = 1))
@@ -232,7 +236,7 @@ ggplot(seasonal_data, aes(x = factor(month), y = total_km2, group = 1)) +
   theme_minimal() +
   labs(
     title = "Seasonality of Deforestation in the Brazilian Amazon",
-    subtitle = "Monthly totals within 7 km locality buffers, 2019–2024 (post-2020 redistribution)",
+    subtitle = "Monthly totals within 2 km locality buffers, 2019–2024 (post-2020 redistribution)",
     y = "Total area (km²)"
   ) +
   theme(panel.grid.minor = element_blank(), axis.title.x = element_blank())
@@ -467,7 +471,7 @@ plot_seasonal <- function(alloc, label, colour) {
 }
 
 # -----------------------------------------------------------------
-# 3. Annual MapBiomas deforestation per locality (7 km buffers)
+# 3. Annual MapBiomas deforestation per locality (2 km buffers)
 #    Needs: static_id, year, primary_deforest_m2, secondary_deforest_m2
 # -----------------------------------------------------------------
 annual_loc <- annual_defo
