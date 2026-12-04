@@ -12,8 +12,9 @@ checks: `data/`, `results/`, `shapefile/locs_sf`, `shapefile/LOCAINF.csv` and `p
 that folder (git-ignored), so the scripts' paths work unchanged. To set up a machine, make the same links, e.g.
 `ln -s ~/pixelMalariaBrazil_secrets/results results`.
 The targeting page (`app/`) shows localities by random code. The local page shows their true locations; the public
-copy (`app/build_public.py`) has no case counts and puts each locality at a random point in its municipality. Codes and
-points come from a secret key; the key and the code-to-locality mapping stay in the secrets folder (see
+copy (`app/build_public.py`) has no case counts and displaces each point at random (adaptive, up to the 20th-nearest
+locality's distance, within the municipality; isolated villages anywhere in it). Codes and displacements come from a
+secret key; the key and the code-to-locality mapping stay in the secrets folder (see
 `app/prepare_app_data.R`).
 
 ## Layout

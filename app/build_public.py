@@ -8,7 +8,8 @@ the same points every build), but after changing it (the key, the placement, wha
 branch with a single commit (git checkout --orphan) so the older, less protected versions are not left in its history.
 
 The local page (app/index.html with app/data/) is left as it is. The copy written to OUT has:
-  moved     every locality to a random point in its municipality (lat_pub / lon_pub from app/prepare_app_data.R)
+  moved     every locality by adaptive jitter, isolated villages anywhere in their municipality (lat_pub / lon_pub
+            from app/prepare_app_data.R)
   removed   observed cases and last month's cases per locality-month (app_data.js), cases as entered by the 10th,
             the nowcast and the planning-window cases (realtime.js), which localities had cases in 2019-2023
             (history.js), mining alerts (their true positions would narrow down nearby jittered localities),
