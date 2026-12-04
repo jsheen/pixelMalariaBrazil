@@ -88,6 +88,12 @@
   #dtTable td, #dtTable th { padding: 5px 8px; vertical-align: top; } #dtTable td.desc { color: var(--text-secondary); max-width: 330px; }
   #dtTable tr.used td:first-child { font-weight: 700; }
   #dlPlot text { font-size: 11px; fill: var(--text-secondary); }
+  #compare { grid-column: 2 / 4; overflow-y: auto; padding: 22px 30px; background: var(--surface-1); display: none; }
+  #compare h1 { font-size: 18px; } #compare .lede { color: var(--text-secondary); margin: 4px 0 14px; max-width: 900px; }
+  #compare .tiles { grid-template-columns: repeat(4, minmax(0, 220px)); margin-bottom: 6px; }
+  #compare table td, #compare table th { padding: 5px 8px; } #compare table { max-width: 1100px; }
+  #compare tbody tr { cursor: default; } #compare td.ci { color: var(--text-secondary); font-size: 11px; }
+  #cmpPlot text { font-size: 11px; fill: var(--text-secondary); }
   #effects h1 { font-size: 18px; } #effects .lede { color: var(--text-secondary); margin: 4px 0 14px; max-width: 900px; }
   #fxTable td, #fxTable th { padding: 5px 8px; } #fxTable td.desc { color: var(--text-secondary); }
   .tile.wide { grid-column: span 2; }
@@ -118,7 +124,7 @@
   <aside>
     <h1>Malaria hotspot targeting</h1>
     <div class="sub" id="created"></div>
-    <div class="tabs" id="mainTabs"><button data-tab="map" class="on">Targeting</button><button data-tab="fx">Effects</button><button data-tab="delay">Delays</button></div>
+    <div class="tabs" id="mainTabs"><button data-tab="map" class="on">Targeting</button><button data-tab="cmp">Compare</button><button data-tab="fx">Effects</button><button data-tab="delay">Delays</button></div>
 
     <div class="tgt">
     <h2>Model</h2>
@@ -141,7 +147,7 @@
       <label for="k">Hotspot threshold k (cases in the month)</label>
       <input type="number" id="k" min="1" max="200" value="5">
       <div class="note warn" id="knote" style="display:none">With k = 1 every locality has the same probability
-        (1 − zero-probability). The model's zero part is a single constant, so k must be 2 or more to tell localities apart.</div>
+        (1 − zero-probability). This model's zero part is a single constant, so k must be 2 or more to tell localities apart.</div>
     </div>
 
     <div class="note fold" title="Click to expand" id="calibNote" style="display:none"></div>
@@ -220,6 +226,26 @@
     but some municipalities are much slower than others (table above). <code>DT_DIGIT</code> may be updated when a record is edited, which would
     make delays look longer than they are; an older copy of the database would show the true delay.</div>
 </div>
+<div id="compare">
+  <h1 id="cmpTitle">Model comparison</h1>
+  <div class="seg" id="cmpMode" style="max-width:520px;margin:8px 0 10px"></div>
+  <div class="lede" id="cmpLede"></div>
+  <div class="tiles" id="cmpTiles"></div>
+  <h2 id="cmpChartTitle">Difference in share of the year's cases reached</h2>
+  <div class="chartlegend" id="cmpLegend"></div>
+  <svg id="cmpPlot" role="img" aria-label="Paired differences in share of cases reached by visit budget, with 95% bootstrap intervals"></svg>
+  <div class="note fold" title="Click to expand" id="cmpNote" style="max-width:900px"></div>
+  <h2>Differences (percentage points, 95% interval)</h2>
+  <table id="cmpDiff"><thead></thead><tbody></tbody></table>
+  <h2>Share of the year's cases reached (95% interval)</h2>
+  <table id="cmpShare"><thead></thead><tbody></tbody></table>
+  <div id="ncWrap">
+    <h2>How much the nowcast's uncertainty moves the plan</h2>
+    <div class="lede" id="ncLede"></div>
+    <div class="note fold" title="Click to expand" id="ncMethod" style="max-width:900px;margin-bottom:10px"></div>
+    <table id="ncTable"><thead></thead><tbody></tbody></table>
+  </div>
+</div>
 <div id="effects" style="display:none">
   <h1>Effect estimates</h1>
   <div class="lede">Incidence rate ratios (posterior median, 95% credible interval) from the fit behind each model run.
@@ -239,13 +265,19 @@
 <script src="data/munis.js"></script>
 <script src="data/delays.js"></script>
 <script src="data/realtime.js"></script>
+<script src="data/realtime_dl.js"></script>
 <script src="data/mining.js"></script>
 <script src="data/history.js"></script>
+<script src="data/compare.js"></script>
 <script>
 "use strict";
 const D = window.APP_DATA;
 if (!D) { document.body.innerHTML = '<div id="empty"><h1>No data</h1><p>Run <code>Rscript app/prepare_app_data.R "Label=path/to/holdout_YYYY"</code> to build app/data/app_data.js.</p></div>'; throw new Error("no data"); }
 const L_ = D.locs, N = L_.id.length;
+const locName = i => L_.name ? L_.name[i] : L_.id[i];   // localities are shown by code (app/prepare_app_data.R)
+// municipality names from the boundaries file (IBGE 7-digit codes; the data use the first 6 digits)
+const MUN_NAME = new Map((window.MUNIS ? MUNIS.features : []).map(f => [Math.floor(f.properties.code_muni / 10), f.properties.name_muni]));
+const munName = c => MUN_NAME.get(c) || `municipality ${c}`;
 const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 const SEQ = [1,2,3,4,5,6].map(i => getComputedStyle(document.documentElement).getPropertyValue("--seq-" + i).trim());
 const fmt = (x, d = 1) => x == null || isNaN(x) ? "–" : x >= 100 ? Math.round(x).toLocaleString() : x.toFixed(d);
@@ -269,12 +301,26 @@ function probAtLeast(mu, k, s, p0) {          // P(Y >= k) for the hurdle NB
 // ---------- state ----------
 function model() { return D.models[S.model]; }
 function yearData() { return model().years[S.year]; }
+// zero-probability of locality-month j: per row when the run has one (transformer), else the fit's constant (INLA)
+// In real time the transformer's p0 changes with its inputs too (raw = last month's counts as they stand, no nowcast).
+function p0At(j, raw) {
+  const R = rtInputs(), r = R.live && (raw ? R.p0Raw : R.p0);
+  if (r && !isNaN(r[j])) return r[j];
+  const a = yearData().p0; return a && a[j] != null ? a[j] : model().p0;
+}
 // ---------- last month's cases as known when targeting ----------
 // S.rt = 0: final counts (hindsight). S.rt = d: cases entered by day d of the month being targeted, plus the
 // nowcast (per state: missing ≈ (reported + 0.5)(1 − F)/F with F the share usually in by day d, shared out to
 // localities in proportion to reported + 0.5 × their 12-month mean). The model's case-history terms
 // (cases last month, 12-month mean, no cases last month) are updated with these counts; everything else is unchanged.
-const RT = window.REALTIME;
+const RT = window.REALTIME, RTDL = window.REALTIME_DL;
+// which real-time inputs a model run has: INLA runs are adjusted term by term (RT.dnc, RT.draw: change in log mu);
+// the transformer is re-run on the real-time inputs (dl/predict_realtime.py: RTDL, the same changes plus its p0)
+function rtKind(m) {
+  if (m.contrib) return "inla";
+  if (RTDL && RTDL.label === m.label && String(RTDL.year) === String(S.year)) return "dl";
+  return null;
+}
 let rtCache = {};
 function rtInputs() {
   // real time: every model input as known on the planning day (app/prepare_realtime_data.R precomputes the
@@ -282,15 +328,19 @@ function rtInputs() {
   const y = yearData(), key = [S.model, S.year, S.rt].join("|");
   if (rtCache.key === key) return rtCache;
   const mu = Float64Array.from(y.mu, v => v ?? NaN), lag = Float64Array.from(y.lag1, v => v ?? NaN);
-  const ok = S.rt > 0 && RT && String(RT.year) === String(S.year) && model().contrib;
+  const kind = rtKind(model());
+  const ok = S.rt > 0 && RT && String(RT.year) === String(S.year) && kind;
   if (!ok) { rtCache = { key, mu, lag, live: false }; return rtCache; }
+  const src = kind === "dl" ? RTDL : RT;
   const muRaw = mu.slice(), nc = lag.slice(), rep = new Float64Array(mu.length).fill(NaN);
+  const p0 = kind === "dl" ? new Float64Array(mu.length).fill(NaN) : null, p0Raw = p0 ? p0.slice() : null;
   for (let j = 0; j < mu.length; j++) {
-    if (RT.dnc[j] == null) continue;
-    muRaw[j] = mu[j] * Math.exp(RT.draw[j]); mu[j] *= Math.exp(RT.dnc[j]);
+    if (src.dnc[j] == null || RT.lag_nc[j] == null) continue;
+    muRaw[j] = mu[j] * Math.exp(src.draw[j]); mu[j] *= Math.exp(src.dnc[j]);
     nc[j] = RT.lag_nc[j]; rep[j] = RT.lag_rep[j];
+    if (p0) { p0[j] = RTDL.p0nc[j]; p0Raw[j] = RTDL.p0raw[j]; }
   }
-  rtCache = { key, mu, muRaw, lag: nc, reported: rep, final: lag, live: true };
+  rtCache = { key, mu, muRaw, lag: nc, reported: rep, final: lag, live: true, kind, p0, p0Raw };
   return rtCache;
 }
 // cases the plans are scored on. Real time: cases notified from the planning day (the 10th) to the 9th of the
@@ -315,8 +365,8 @@ function arrays() {
   for (let i = 0; i < len; i++) {
     const mu = y.mu[i];
     if (isNaN(mu)) { exp[i] = NaN; score[i] = NaN; continue; }
-    exp[i] = hurdleMean(mu, m.size, m.p0);
-    score[i] = S.metric === "expected" ? exp[i] : probAtLeast(mu, S.k, m.size, m.p0);
+    exp[i] = hurdleMean(mu, m.size, p0At(i));
+    score[i] = S.metric === "expected" ? exp[i] : probAtLeast(mu, S.k, m.size, p0At(i));
   }
   // colour breaks from the whole year, so months are comparable
   const vals = Array.from(score).filter(v => !isNaN(v)).sort((a, b) => a - b);
@@ -328,8 +378,8 @@ function arrays() {
     expRaw = new Float64Array(len); scoreRaw = new Float64Array(len);
     for (let i = 0; i < len; i++) { const mu = R.muRaw[i];
       if (isNaN(mu)) { expRaw[i] = scoreRaw[i] = NaN; continue; }
-      expRaw[i] = hurdleMean(mu, m.size, m.p0);
-      scoreRaw[i] = S.metric === "expected" ? expRaw[i] : probAtLeast(mu, S.k, m.size, m.p0); }
+      expRaw[i] = hurdleMean(mu, m.size, p0At(i, true));
+      scoreRaw[i] = S.metric === "expected" ? expRaw[i] : probAtLeast(mu, S.k, m.size, p0At(i, true)); }
   }
   cache = { key, exp, score, expRaw, scoreRaw, breaks: qs };
   return cache;
@@ -441,9 +491,9 @@ function lastMonthTxt(j) {
 function tipHtml(i) {
   const { exp } = arrays(), m = model(), y = yearData(), j = i * 12 + (S.month - 1), R = rtInputs(), mu = R.mu[j];
   const rank = current.rankOf.get(j);
-  return `<b>${L_.name[i]}</b><br>${L_.state[i]} · municipality ${L_.mun[i]} · id ${L_.id[i]}<br>` +
+  return `<b>${locName(i)}</b><br>${L_.state[i]} · municipality ${munName(L_.mun[i])}<br>` +
     `${MONTHS[S.month - 1]} ${S.year}: expected ${fmt(exp[j], 2)} cases` +
-    (!isNaN(mu) ? `<br>P(≥${S.k} cases) ${pct(probAtLeast(mu, S.k, m.size, m.p0))}` : "") +
+    (!isNaN(mu) ? `<br>P(≥${S.k} cases) ${pct(probAtLeast(mu, S.k, m.size, p0At(j)))}` : "") +
     (obsCases()[j] != null ? `<br>Observed ${obsCases()[j]}${windowed() ? " (" + winLab(S.month - 1) + ")" : ""} · last month ${lastMonthTxt(j)}` : "") +
     (rank ? `<br><b style="color:#f8a77d">Targeted: rank ${rank}</b>` : "") + `<br><span style="color:#bbb">Click for why</span>`;
 }
@@ -486,7 +536,7 @@ function render() {
     const ill = MINING.ill[k] === 1;
     const c = L.circleMarker([L_.lat[i], L_.lon[i]], { renderer: tRenderer, radius: 9, color: MINE, weight: 2,
       dashArray: ill ? null : "3 3", fill: false });
-    c.on("mouseover", e => showTip(e.originalEvent, `<b>${L_.name[i]}</b> · ${L_.state[i]}<br>${ill ? "Illegal mining (garimpo)" : "Legal mining"}: ` +
+    c.on("mouseover", e => showTip(e.originalEvent, `<b>${locName(i)}</b> · ${L_.state[i]}<br>${ill ? "Illegal mining (garimpo)" : "Legal mining"}: ` +
       `${MINING.n[k]} alert${MINING.n[k] > 1 ? "s" : ""}, ${MINING.ha[k]} ha (whole alert area) detected ${MONTHS[S.month - 1]} ${S.year}<br>First published ${MINING.pub[k]}`));
     c.on("mouseout", hideTip); c.addTo(mineLayer);
   });
@@ -588,8 +638,8 @@ function render() {
   $("tblTitle").textContent = `Targeted localities · ${winLab(mi)} (${P.chosen[mi].length})`;
   $("tbody").innerHTML = P.chosen[mi].slice(0, 500).map((j, r) => {
     const i = Math.floor(j / 12);
-    return `<tr data-i="${i}"><td>${r + 1}</td><td class="name" title="${L_.name[i]}">${L_.name[i]}</td><td>${L_.state[i]}</td><td class="n">${fmt(exp[j], 1)}</td>` +
-      `<td class="n">${pct(probAtLeast(rtInputs().mu[j], S.k, m.size, m.p0))}</td><td class="n">${y.cases[j] ?? "–"}</td></tr>`;
+    return `<tr data-i="${i}"><td>${r + 1}</td><td class="name" title="${munName(L_.mun[i])}">${locName(i)}</td><td>${L_.state[i]}</td><td class="n">${fmt(exp[j], 1)}</td>` +
+      `<td class="n">${pct(probAtLeast(rtInputs().mu[j], S.k, m.size, p0At(j)))}</td><td class="n">${y.cases[j] ?? "–"}</td></tr>`;
   }).join("") + (P.chosen[mi].length > 500 ? `<tr><td colspan="6" class="sub">… first 500 shown; export for the full list</td></tr>` : "");
 
   if (whyI != null) openWhy(whyI);
@@ -599,8 +649,9 @@ function render() {
     : `Plans as if made on the ${S.rt === 1 ? "1st" : S.rt + "th"} of each month, for visits until the ${S.rt - 1}th of the next; scored on the cases notified in that window. Every model input is as known on that day. Last month's cases: only part are entered (on average Amazonas ${pct(F["Amazonas"] ?? 1)}, Pará ${pct(F["Pará"] ?? 1)}, Roraima ${pct(F["Roraima"] ?? 1)}). ` +
       `<b>Model + nowcast</b>: the nowcast fills in the missing cases, then the model ranks localities with those counts and its other inputs. <b>Last month's highest</b>: those counts as they stand. The nowcast's entry delays are learnt from ${RT.completeness_from}. ` +
       `The months before last are also as entered by then. Forest area, edge and population: ${RT.year - 1} maps. Deforestation: MapBiomas Alerta alerts published by then. Climate: last month's ERA5-Land, out by about the 8th. ` +
-      `The fitted model itself is unchanged (in-sample).`;
-  $("knote").style.display = S.metric === "prob" && S.k <= 1 ? "block" : "none";
+      (rtInputs().kind === "dl" ? `The trained transformer is unchanged: it is run again on these inputs, its last 12 months of case history as entered by then (plus the nowcast) and ${RT.year}'s covariates as known by then.`
+        : `The fitted model itself is unchanged (in-sample).`);
+  $("knote").style.display = S.metric === "prob" && S.k <= 1 && !yearData().p0 ? "block" : "none";
   $("method").innerHTML = `Each month the <b>${S.budget}</b> localities with the highest ${S.metric === "expected" ? "expected cases" : `chance of ≥ ${S.k} cases`} are visited. With equal cost per visit this is the optimal plan: no other choice of ${S.budget} localities reaches more ${S.metric === "expected" ? "expected cases" : "expected hotspots"}.`;
 }
 
@@ -695,11 +746,11 @@ function getVar(v) { return getComputedStyle(document.documentElement).getProper
 // ---------- export ----------
 $("export").addEventListener("click", () => {
   const { exp } = arrays(), P = plan(), y = yearData(), m = model();
-  const lines = ["model,year,month,rank,unique_id,locality,municipality_ibge,state,lat,lon,expected_cases,p_at_least_k,k,observed_cases,cases_last_month"];
+  const lines = ["model,year,month,rank,locality_code,municipality,municipality_ibge,state,lat_jittered,lon_jittered,expected_cases,p_at_least_k,k,observed_cases,cases_last_month"];
   P.chosen.forEach((js, mi) => js.forEach((j, r) => {
     const i = Math.floor(j / 12);
-    lines.push([m.label, S.year, mi + 1, r + 1, L_.id[i], `"${String(L_.name[i]).replace(/"/g, '""')}"`, L_.mun[i], L_.state[i],
-      L_.lat[i], L_.lon[i], exp[j].toFixed(3), probAtLeast(rtInputs().mu[j], S.k, m.size, m.p0).toFixed(4), S.k, y.cases[j] ?? "", isNaN(rtInputs().lag[j]) ? "" : rtInputs().lag[j].toFixed(2)].join(","));
+    lines.push([m.label, S.year, mi + 1, r + 1, L_.id[i], `"${String(munName(L_.mun[i])).replace(/"/g, '""')}"`, L_.mun[i], L_.state[i],
+      L_.lat[i], L_.lon[i], exp[j].toFixed(3), probAtLeast(rtInputs().mu[j], S.k, m.size, p0At(j)).toFixed(4), S.k, y.cases[j] ?? "", isNaN(rtInputs().lag[j]) ? "" : rtInputs().lag[j].toFixed(2)].join(","));
   }));
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
@@ -791,8 +842,8 @@ function sd(z) { return `${z >= 0 ? "+" : "−"}${Math.abs(z).toFixed(2)} SD`; }
 const closeWhy = () => { whyI = null; $("why").style.display = "none"; };
 function openWhy(i) {
   whyI = i; const m = model(), box = $("why"); box.style.display = "block";
-  const head = `<button class="x" onclick="closeWhy()" aria-label="Close">×</button><h3>${L_.name[i]}</h3>` +
-    `<div class="sub">${L_.state[i]} · municipality ${L_.mun[i]} · id ${L_.id[i]}</div>`;
+  const head = `<button class="x" onclick="closeWhy()" aria-label="Close">×</button><h3>${locName(i)}</h3>` +
+    `<div class="sub">${L_.state[i]} · ${munName(L_.mun[i])}</div>`;
   if (!m.contrib) { box.innerHTML = head + `<p class="note">No term-by-term breakdown for this model run. Rerun predict_holdout.R (it now writes All_contributions.csv.gz) and rebuild the data.</p>`; return; }
   box.innerHTML = head + `<p class="sub">Loading…</p>`;
   loadContrib(m, L_.mun[i], o => {
@@ -903,6 +954,135 @@ function drawEffects() {
   $("fxTable").querySelector("tbody").innerHTML = rows.filter(r => r.t).map(r =>
     `<tr><td>${r.lab}</td><td class="desc">${r.unit}</td>${ms.map(m => `<td class="n">${f(get(m, r.t))}</td>`).join("")}</tr>`).join("");
 }
+// ---- Model comparison tab (bootstrap over municipalities; nowcast draws) ---------------------------
+// display names; the first three comparisons of each mode are drawn, coloured by role (fixed order)
+const CMP_LAB = { "INLA (case lags)": "INLA", "Transformer": "Transformer", "Cases last month": "Last month's cases",
+  "Blend 50/50: INLA + last month": "50/50 blend: INLA + last month", "Blend 50/50: transformer + last month": "50/50 blend: transformer + last month",
+  "INLA + nowcast": "INLA + nowcast", "Transformer + nowcast": "Transformer + nowcast",
+  "Last month's cases, as entered": "Last month's cases, as entered by the 10th", "INLA, no nowcast": "INLA, no nowcast",
+  "Transformer, no nowcast": "Transformer, no nowcast" };
+const CMP_SHORT = { "Cases last month": "last month's cases", "Last month's cases, as entered": "last month's cases",
+  "Blend 50/50: transformer + last month": "Blend (transformer)", "Blend 50/50: INLA + last month": "Blend (INLA)" };
+const CMP_COL = ["#257de0", "#f47230", "#00b894"];
+const pairLab = k => k.split(" - ").map(r => CMP_SHORT[r] || CMP_LAB[r] || r).join(" − ");
+const bpct = b => (100 * b) + "%";
+const pp = (e, lo, hi) => `${e >= 0 ? "+" : "−"}${Math.abs(100 * e).toFixed(1)} <span class="ci">[${(100 * lo).toFixed(1)}, ${(100 * hi).toFixed(1)}]</span>`;
+let cmpMode = null;
+function drawCompare() {
+  const C = window.COMPARE;
+  if (!C || !C.modes) { $("cmpLede").textContent = "No comparison data: run dl/bootstrap_compare.py, then Rscript app/prepare_compare_data.R"; return; }
+  if (!cmpMode || !C.modes[cmpMode]) cmpMode = C.modes.realtime ? "realtime" : "hindsight";
+  const M = C.modes[cmpMode], rt = cmpMode === "realtime";
+  $("cmpMode").innerHTML = (C.modes.realtime ? `<button data-m="realtime">Planning on the 10th (real time)</button>` : "") +
+    `<button data-m="hindsight">Hindsight (final inputs)</button>`;
+  $("cmpMode").querySelectorAll("button").forEach(b => { b.classList.toggle("on", b.dataset.m === cmpMode);
+    b.onclick = () => { cmpMode = b.dataset.m; drawCompare(); }; });
+  $("cmpTitle").textContent = `Model comparison, ${C.year} hold-out`;
+  $("cmpLede").innerHTML = `Both models were fitted to 2004–${C.year - 1} and predict every month of ${C.year} out of sample. ` +
+    (rt ? `<b>Real time:</b> each month is planned on the 10th with what was known then: last month's cases as entered by then
+      (plus the nowcast of the ones still missing), last year's maps and the deforestation alerts already published.
+      The transformer is re-run on those inputs; INLA's terms are updated. A plan is scored on the cases notified from the 10th
+      to the 9th of the next month, as in the Targeting tab.`
+      : `<b>Hindsight:</b> every input is final, as if last month's cases were all in when the month is planned; plans are scored on the
+      calendar month's cases. This flatters the rules that lean on last month's counts.`) +
+    ` Each month the top X% of localities by each rule are visited; the score is the share of the year's cases in the visited
+    locality-months. Intervals are 95% bootstrap intervals from ${M.reps.toLocaleString()} resamples of the ${M.municipalities} municipalities
+    (all of a municipality's localities and months kept together). The rules are scored on the same resamples, so the differences
+    are paired and much tighter than the intervals for each rule on its own.`;
+  const tile = (k, v, d, f) => !v ? "" : `<div class="tile"><div class="k">${k}</div><div class="v">${f(v.est)}</div><div class="k">95%: ${f(v.lo)} to ${f(v.hi)}${d ? " · " + d : ""}</div></div>`;
+  const f3 = x => x.toFixed(3), fr = x => (100 * x).toFixed(0) + "%";
+  const models = M.rules.filter(r => M.fit["pred_over_obs." + r]);
+  $("cmpTiles").innerHTML = models.map(r => tile(`Log-likelihood loss · ${CMP_LAB[r] || r}`, M.fit["nll." + r], "lower is better", f3)).join("") +
+    models.map(r => tile(`Predicted ÷ observed cases · ${CMP_LAB[r] || r}`, M.fit["pred_over_obs." + r], "100% = right total", fr)).join("");
+
+  // chart: the first three paired differences vs budget (log x), 95% bands, zero line
+  const P = M.pairs.slice(0, 3).filter(k => M.share_diff[k]).map((k, i) => ({ key: k, lab: pairLab(k).replace(/ \+ nowcast/g, ""), col: CMP_COL[i] }));
+  const B = M.share_diff[P[0].key].budget;
+  $("cmpChartTitle").textContent = "Difference in share of the year's cases reached" + (rt ? " (both models with the nowcast)" : "");
+  $("cmpLegend").innerHTML = P.map(p => `<span><i style="background:${p.col}"></i>${p.lab}</span>`).join("");
+  const svg = $("cmpPlot"), W = Math.min(1000, Math.max(640, $("compare").clientWidth - 60)), H = 340;
+  const m = { l: 52, r: 210, t: 12, b: 40 }, iw = W - m.l - m.r, ih = H - m.t - m.b;
+  const all = P.flatMap(p => [...M.share_diff[p.key].lo, ...M.share_diff[p.key].hi]).map(v => 100 * v);
+  const y0 = Math.floor(Math.min(0, ...all)) - 0.5, y1 = Math.ceil(Math.max(0, ...all)) + 0.5;
+  const lx = Math.log(B[0]), ux = Math.log(B[B.length - 1]);
+  const x = b => m.l + iw * (Math.log(b) - lx) / (ux - lx), y = v => m.t + ih * (1 - (100 * v - y0) / (y1 - y0));
+  svg.setAttribute("width", W); svg.setAttribute("height", H); svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  let g = "";
+  const step = (y1 - y0) > 16 ? 4 : (y1 - y0) > 8 ? 2 : 1;
+  for (let v = Math.ceil(y0 / step) * step; v <= y1; v += step) g += `<line x1="${m.l}" x2="${m.l + iw}" y1="${y(v / 100)}" y2="${y(v / 100)}" stroke="${v === 0 ? "#999" : "#ececea"}" ${v === 0 ? 'stroke-dasharray="4 3"' : ""}/>` +
+    `<text x="${m.l - 6}" y="${y(v / 100) + 4}" text-anchor="end">${v > 0 ? "+" : ""}${v}</text>`;
+  B.forEach(b => g += `<text x="${x(b)}" y="${m.t + ih + 16}" text-anchor="middle">${bpct(b)}</text>`);
+  g += `<text x="${m.l + iw / 2}" y="${H - 4}" text-anchor="middle">Localities visited each month (log scale)</text>`;
+  g += `<text transform="translate(12,${m.t + ih / 2}) rotate(-90)" text-anchor="middle">Difference (percentage points)</text>`;
+  const ends = [];
+  P.forEach(p => { const d = M.share_diff[p.key];
+    const band = d.budget.map((b, i) => `${x(b).toFixed(1)},${y(d.hi[i]).toFixed(1)}`).concat(
+      d.budget.map((b, i) => `${x(b).toFixed(1)},${y(d.lo[i]).toFixed(1)}`).reverse());
+    g += `<polygon points="${band.join(" ")}" fill="${p.col}" opacity=".13"/>`; });
+  P.forEach(p => { const d = M.share_diff[p.key];
+    g += `<path d="${d.budget.map((b, i) => `${i ? "L" : "M"}${x(b).toFixed(1)},${y(d.est[i]).toFixed(1)}`).join("")}" fill="none" stroke="${p.col}" stroke-width="2" stroke-linejoin="round"/>`;
+    g += d.budget.map((b, i) => `<circle cx="${x(b)}" cy="${y(d.est[i])}" r="4" fill="${p.col}" stroke="#fff" stroke-width="2"/>`).join("");
+    ends.push({ p, yy: y(d.est[d.est.length - 1]) }); });
+  ends.sort((a, b) => a.yy - b.yy).forEach((e, i, a) => { if (i && e.yy - a[i - 1].yy < 14) e.yy = a[i - 1].yy + 14; });   // nudge apart
+  ends.forEach(e => g += `<text x="${m.l + iw + 8}" y="${e.yy + 4}" style="fill:#191919">${e.p.lab}</text>`);
+  g += `<line id="cmpX" y1="${m.t}" y2="${m.t + ih}" stroke="#191919" stroke-width="1" opacity="0"/>` +
+       `<rect x="${m.l}" y="${m.t}" width="${iw}" height="${ih}" fill="transparent" id="cmpHit"/>`;
+  svg.innerHTML = g;
+  const hit = $("cmpHit"), xl = $("cmpX");
+  hit.addEventListener("mousemove", ev => {
+    const r = svg.getBoundingClientRect(), px = (ev.clientX - r.left) * W / r.width;
+    let i = 0; B.forEach((b, k) => { if (Math.abs(x(b) - px) < Math.abs(x(B[i]) - px)) i = k; });
+    xl.setAttribute("x1", x(B[i])); xl.setAttribute("x2", x(B[i])); xl.setAttribute("opacity", .35);
+    showTip(ev, `<b>Visiting ${bpct(B[i])} of localities each month</b><br>` + P.map(p => { const d = M.share_diff[p.key];
+      return `${p.lab}: ${pp(d.est[i], d.lo[i], d.hi[i])} pts`; }).join("<br>"));
+  });
+  hit.addEventListener("mouseleave", () => { xl.setAttribute("opacity", 0); hideTip(); });
+  $("cmpNote").innerHTML = `Above the dashed line, the first rule reaches more cases. What the intervals cover: which municipalities
+    happen to be in the data. What they don't cover: variation between years (there is one hold-out year, ${C.year}), variation
+    between training runs of the transformer (one run, best at epoch ${C.best_epoch}), and the nowcast's own uncertainty (below).
+    Rule scores are held fixed in each resample. Source: ${M.source}, built ${C.created}.`;
+
+  // tables
+  $("cmpDiff").querySelector("thead").innerHTML = `<tr><th>Visited each month</th>${M.pairs.map(k => `<th class="n">${pairLab(k)}</th>`).join("")}</tr>`;
+  $("cmpDiff").querySelector("tbody").innerHTML = B.map((b, i) => `<tr><td>${bpct(b)}</td>${M.pairs.map(k => { const d = M.share_diff[k];
+    return `<td class="n">${pp(d.est[i], d.lo[i], d.hi[i])}</td>`; }).join("")}</tr>`).join("");
+  $("cmpShare").querySelector("thead").innerHTML = `<tr><th>Visited each month</th>${M.rules.map(r => `<th class="n">${CMP_LAB[r] || r}</th>`).join("")}</tr>`;
+  $("cmpShare").querySelector("tbody").innerHTML = B.map((b, i) => `<tr><td>${bpct(b)}</td>${M.rules.map(r => { const d = M.share[r];
+    return `<td class="n">${(100 * d.est[i]).toFixed(1)}% <span class="ci">[${(100 * d.lo[i]).toFixed(1)}, ${(100 * d.hi[i]).toFixed(1)}]</span></td>`; }).join("")}</tr>`).join("");
+
+  // nowcast draws
+  const NC = C.nowcast;
+  $("ncWrap").style.display = NC ? "" : "none";
+  if (!NC) return;
+  const nm = Object.keys(NC.models), f1 = v => (100 * v).toFixed(1);
+  $("ncLede").innerHTML = `The real-time plans use one nowcast: a best guess of last month's cases still missing on the 10th.
+    Here the missing cases are drawn ${NC.draws} times instead, and each model plans again on each draw.
+    <b>Overlap</b>: share of the page's plan that a draw's plan also picks. <b>Robust</b>: share of the page's plan picked in
+    at least 90% of draws. <b>Range</b>: share of the year's planning-window cases reached by the draws' plans (5–95%).
+    <b>Averaged</b>: ranking by expected cases averaged over the draws.`;
+  $("ncMethod").innerHTML = `<b>How the draws are made.</b>
+    <b>1. Delay curves.</b> For every ${C.year - 1} case, the days from the start of its notification month to its entry in SIVEP.
+    These give, per state, 12 empirical curves (one per notification month of ${C.year - 1}, no fitted model) of the share of a
+    month's cases entered by each day. The page's single nowcast pools the 12 months into one curve per state.
+    <b>2. A random month.</b> For each draw, state and ${C.year} target month, one of that state's 12 curves is picked at random.
+    It sets the completeness F of every month the plan uses: last month at about 40 days, the month before at about 70, and so on.
+    So reporting speed varies as much as it did from month to month in ${C.year - 1}.
+    <b>3. How many are missing.</b> Per state and month, a negative binomial with size = cases entered + 0.5 and probability F:
+    its mean, (entered + 0.5)(1 − F)/F, is the page's nowcast formula.
+    <b>4. Where they are.</b> Whole cases, allocated at random to the state's localities in proportion to entered cases + 0.5 × the
+    12-month mean (the page's shares, which give every locality a fraction instead).
+    <b>5. Plans.</b> INLA's case-history terms are updated with the drawn counts; the transformer is re-run on them.
+    <b>Not covered:</b> a change in reporting speed from ${C.year - 1} to ${C.year} (the curves come from one year; earlier SIVEP
+    years would add it), and delays that move together across states or months (draws are independent).`;
+  $("ncTable").querySelector("thead").innerHTML = `<tr><th rowspan="2">Visited each month</th>${nm.map(n => `<th class="n" colspan="5" style="text-align:center">${CMP_LAB[n] || n}</th>`).join("")}</tr>` +
+    `<tr>${nm.map(() => `<th class="n">Overlap</th><th class="n">Robust</th><th class="n">Page's plan</th><th class="n">Range over draws</th><th class="n">Averaged</th>`).join("")}</tr>`;
+  const nb = NC.models[nm[0]].budget;
+  $("ncTable").querySelector("tbody").innerHTML = nb.map((b, i) => `<tr><td>${bpct(b)}</td>${nm.map(n => { const r = NC.models[n];
+    return `<td class="n">${f1(r.overlap_med[i])}% <span class="ci">[${f1(r.overlap_lo[i])}, ${f1(r.overlap_hi[i])}]</span></td>` +
+      `<td class="n">${f1(r.robust[i])}%</td><td class="n">${f1(r.share_point[i])}%</td>` +
+      `<td class="n">${f1(r.share_lo[i])}–${f1(r.share_hi[i])}%</td><td class="n">${f1(r.share_mean[i])}%</td>`; }).join("")}</tr>`).join("");
+}
+
 // ---- Reporting delay tab -------------------------------------------------------------
 const DLCOL = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]; // fixed by state (case order)
 const dlHidden = new Set(["MA"]);   // Maranhão: too few cases for a smooth curve; switch on from the legend
@@ -971,8 +1151,9 @@ document.querySelectorAll("#mainTabs button").forEach(b => b.onclick = () => {
   const t = b.dataset.tab; document.body.classList.toggle("fx", t !== "map");   // any non-map tab hides the map and panels
   $("effects").style.display = t === "fx" ? "block" : "none";
   $("delays").style.display = t === "delay" ? "block" : "none";
-  if (t === "fx") drawEffects(); else if (t === "delay") drawDelays(); else { map.invalidateSize(); render(); }
-  history.replaceState(null, "", t === "fx" ? "#tab=effects" : t === "delay" ? "#tab=delay" : "#");
+  $("compare").style.display = t === "cmp" ? "block" : "none";
+  if (t === "fx") drawEffects(); else if (t === "delay") drawDelays(); else if (t === "cmp") drawCompare(); else { map.invalidateSize(); render(); }
+  history.replaceState(null, "", t === "fx" ? "#tab=effects" : t === "delay" ? "#tab=delay" : t === "cmp" ? "#tab=compare" : "#");
 });
 
 fillYears(); syncMonths(); $("budgetPct").value = "0.01"; setBudget(Math.round(0.01 * scopeN()), true);
@@ -981,6 +1162,8 @@ if (whyMatch) { const i = L_.id.indexOf(decodeURIComponent(whyMatch[1]));
   if (i >= 0) { map.setView([L_.lat[i], L_.lon[i]], 10); openWhy(i); } }
 if (location.hash === "#tab=effects") document.querySelector('#mainTabs button[data-tab="fx"]').click();
 if (location.hash === "#tab=delay") document.querySelector('#mainTabs button[data-tab="delay"]').click();
+if (location.hash === "#tab=compare") document.querySelector('#mainTabs button[data-tab="cmp"]').click();
+window.addEventListener("resize", () => { if ($("compare").style.display === "block") drawCompare(); });
 // grey notes start folded to one line; click to expand / collapse
 document.addEventListener("click", e => {
   const n = e.target.closest(".note.fold");
