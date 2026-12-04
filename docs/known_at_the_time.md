@@ -63,8 +63,9 @@ be published; a small long tail may still be missing.
 
 **What this means:** in a real-time plan, last month's deforestation and mining are essentially unknown (1–3% of
 the area), and the most recent 3–5 months are mostly unknown. What the models can use in real time is clearing
-from about 6 or more months back. Inputs that summarise a longer window (the 12-month change in deforestation, the
-transformer's 24 months of history) keep most of their information; "last month" inputs keep almost none.
+from about 6 or more months back. Inputs that summarise a longer window keep more of their information than "last month"
+inputs, which keep almost none, but are still incomplete: on the 2024 plan dates, 60–93% of a 12-month window's
+deforestation area and 52–88% of its illegal-mining area was known (table below, under "Why not nowcast").
 
 ## Discrepancy 1: training on complete data, predicting on incomplete data
 
