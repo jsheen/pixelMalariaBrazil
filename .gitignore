@@ -5,3 +5,14 @@ app/data/
 .DS_Store
 .Rhistory
 Rplots.pdf
+
+# Data, results and locality-level files live in ~/pixelMalariaBrazil_secrets/ (linked here, never committed)
+/data
+/results
+/shapefile/locs_sf
+/shapefile/LOCAINF.csv
+/prelim/unaccounted
+__pycache__/
+*.pyc
+/prelim/*.pdf
+/prelim/*.png

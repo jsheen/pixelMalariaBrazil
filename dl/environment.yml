@@ -1,0 +1,11 @@
+# conda env create -f dl/environment.yml
+# On a Mac the PyPI torch wheel uses the Apple GPU (MPS); on FASRC (Linux) it bundles CUDA.
+name: malaria-dl
+dependencies:
+  - python=3.12
+  - pip
+  - pip:
+      - torch
+      - numpy
+      - pandas
+      - pyarrow

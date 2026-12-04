@@ -7,6 +7,7 @@
 # Each folder needs All_predictions.csv.gz (eta, expected) and/or
 # All_visited.csv.gz (expected, cases_lag1). The NB size and zero-probability
 # come from All_locality_hyperpar.csv in the fit folder (the folder's parent),
+# except that a p0 column in All_predictions.csv.gz (dl/train.py) gives a zero-probability per row;
 # or from HYPERPAR=path/to/All_locality_hyperpar.csv if given.
 # Runs with the same label are grouped as years of one model.
 #
@@ -47,20 +48,23 @@ for (a in args) {
   hp <- read_hyper(dir)
   fp <- file.path(dir, "All_predictions.csv.gz"); fv <- file.path(dir, "All_visited.csv.gz")
   if (file.exists(fp)) {
-    d <- fread(fp, select = c("unique_id", "year", "month", "cases", "expected", "eta"))
+    have <- names(fread(fp, nrows = 0))               # transformer runs add p0 (per row) and cases_lag1
+    d <- fread(fp, select = intersect(c("unique_id", "year", "month", "cases", "expected", "eta", "p0", "cases_lag1"), have))
     d[, mu := exp(eta)]
-    if (file.exists(fv)) {
-      v <- fread(fv, select = c("unique_id", "year", "month", "cases_lag1", "budget"))
-      v <- v[budget == min(budget)][, budget := NULL]
-      d <- merge(d, v, by = c("unique_id", "year", "month"), all.x = TRUE)
-    } else d[, cases_lag1 := NA_integer_]
+    if (!"cases_lag1" %in% have) {
+      if (file.exists(fv)) {
+        v <- fread(fv, select = c("unique_id", "year", "month", "cases_lag1", "budget"))
+        v <- v[budget == min(budget)][, budget := NULL]
+        d <- merge(d, v, by = c("unique_id", "year", "month"), all.x = TRUE)
+      } else d[, cases_lag1 := NA_integer_]
+    }
   } else if (file.exists(fv)) {
     d <- fread(fv, select = c("unique_id", "year", "month", "cases", "cases_lag1", "expected", "budget"))
     d <- d[budget == min(budget)][, budget := NULL]
     d[, mu := invert_mu(expected, hp$size, hp$p0)]
   } else stop("Neither All_predictions.csv.gz nor All_visited.csv.gz in ", dir)
   d[, unique_id := as.character(unique_id)]
-  err <- d[, max(abs(hurdle_mean(mu, hp$size, hp$p0) - expected) / pmax(expected, 1e-3))]
+  err <- d[, max(abs(hurdle_mean(mu, hp$size, if ("p0" %in% names(d)) p0 else hp$p0) - expected) / pmax(expected, 1e-3))]
   cat(sprintf("%s: %s  rows=%d  years=%s  size=%.3f p0=%.3f  (max rel. check error %.1e)\n",
               label, dir, nrow(d), paste(unique(d$year), collapse = ","), hp$size, hp$p0, err))
   runs[[length(runs) + 1]] <- list(label = label, dir = dir, hp = hp, d = d)
@@ -72,7 +76,31 @@ locs <- st_read(file.path(root, "shapefile/locs_sf"), quiet = TRUE)
 locs$unique_id <- as.character(locs$unique_id)
 locs <- locs[match(ids, locs$unique_id), ]
 if (anyNA(locs$unique_id)) stop(sum(is.na(locs$unique_id)), " ids not in shapefile/locs_sf")
-xy <- st_coordinates(locs)
+# The page's map shows each locality displaced at random (donut geomasking): a random direction and a distance
+# between JITTER_KM_MIN and JITTER_KM_MAX (default 1-5 km), uniform over that ring's area. The random numbers come
+# from a seed kept with the data (JITTER_SEED_FILE, created once), not in the code: with a seed in a public repository
+# anyone could recompute the displacements and undo them. The same seed gives the same map on every build, so
+# rebuilt pages can't be averaged to recover the true points. Names are not masked (the table and tooltips show them).
+jit_min <- as.numeric(Sys.getenv("JITTER_KM_MIN", "1")); jit_max <- as.numeric(Sys.getenv("JITTER_KM_MAX", "5"))
+seed_file <- Sys.getenv("JITTER_SEED_FILE", path.expand("~/pixelMalariaBrazil_secrets/jitter_seed.txt"))
+if (!file.exists(seed_file)) writeLines(as.character(sample.int(.Machine$integer.max, 1)), seed_file)
+xy_true <- st_transform(locs, 5880)                                      # SIRGAS 2000 / Brazil Polyconic, metres
+set.seed(as.integer(readLines(seed_file, n = 1)))
+ang <- runif(nrow(locs), 0, 2 * pi)
+rr <- 1000 * sqrt(runif(nrow(locs), jit_min^2, jit_max^2))
+c0 <- st_coordinates(xy_true)
+moved <- st_as_sf(data.frame(x = c0[, 1] + rr * cos(ang), y = c0[, 2] + rr * sin(ang)), coords = c("x", "y"), crs = 5880)
+xy <- st_coordinates(st_transform(moved, 4326))
+cat(sprintf("Map points jittered %.0f-%.0f km (median %.1f km)\n", jit_min, jit_max, median(rr) / 1000))
+# Localities appear on the page as random codes (L + 5 digits), not names or SIVEP ids (SIVEP is public, so its ids
+# lead back to the village). The mapping stays with the data (LOCALITY_CODES); the other app/dl scripts read it to
+# line their outputs up with the page. Codes come from the same secret seed, so they are stable across builds.
+set.seed(as.integer(readLines(seed_file, n = 1)) + 1L)
+codes <- sprintf("L%05d", sample(10000:99999, length(ids)))
+map_file <- Sys.getenv("LOCALITY_CODES", path.expand("~/pixelMalariaBrazil_secrets/app_locality_codes.csv"))
+fwrite(data.table(index = seq_along(ids) - 1L, code = codes, unique_id = ids, name = locs$NM_LOCAL,
+                  municipality = as.integer(locs$MUN_IBGE)), map_file)
+cat("Locality codes:", map_file, "\n")
 uf <- c("11" = "Rondônia", "12" = "Acre", "13" = "Amazonas", "14" = "Roraima", "15" = "Pará",
         "16" = "Amapá", "17" = "Tocantins", "21" = "Maranhão", "51" = "Mato Grosso")
 state <- unname(uf[as.character(as.integer(locs$UF_IBGE))])
@@ -91,8 +119,9 @@ for (r in runs) {
   for (y in sort(unique(r$d$year))) {
     dy <- r$d[year == y]
     m$insample[[as.character(y)]] <- grepl("insample_", r$dir)
-    m$years[[as.character(y)]] <- list(mu = signif(fill(dy, "mu"), 4),
-                                       cases = fill(dy, "cases"), lag1 = fill(dy, "cases_lag1"))
+    m$years[[as.character(y)]] <- c(list(mu = signif(fill(dy, "mu"), 4),
+                                         cases = fill(dy, "cases"), lag1 = fill(dy, "cases_lag1")),
+                                    if ("p0" %in% names(dy)) list(p0 = signif(fill(dy, "p0"), 4)))
   }
   m$sources <- I(c(m$sources, r$dir))
   # effect estimates (IRRs) of the fit these predictions come from, for the Effects tab
@@ -138,8 +167,9 @@ for (r in runs) {
 }
 
 out <- list(created = format(Sys.time(), "%Y-%m-%d %H:%M"), buffer_km = 2,
-            locs = list(id = ids, name = locs$NM_LOCAL, mun = as.integer(locs$MUN_IBGE), state = state,
-                        lat = round(xy[, 2], 5), lon = round(xy[, 1], 5)),
+            locs = list(id = codes, mun = as.integer(locs$MUN_IBGE), state = state,
+                        lat = round(xy[, 2], 4), lon = round(xy[, 1], 4)),
+            jitter_km = c(jit_min, jit_max),
             models = unname(models))
 dir.create(file.path(root, "app/data"), showWarnings = FALSE)
 f <- file.path(root, "app/data/app_data.js")

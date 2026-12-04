@@ -1,6 +1,12 @@
 # Locality-level malaria models, Brazilian Legal Amazon
 
 Data (`~/pixelMalariaBrazil_secrets/`) is kept outside the repository.
+So are the model results, the locality shapefile (`shapefile/locs_sf`, `shapefile/LOCAINF.csv`) and locality-level
+checks: `data/`, `results/`, `shapefile/locs_sf`, `shapefile/LOCAINF.csv` and `prelim/unaccounted/` are links into
+that folder (git-ignored), so the scripts' paths work unchanged. To set up a machine, make the same links, e.g.
+`ln -s ~/pixelMalariaBrazil_secrets/results results`.
+The targeting page (`app/`) shows localities by random code and displaces each point 1-5 km at random; the
+code-to-locality mapping and the seed stay in the secrets folder (see `app/prepare_app_data.R`).
 
 ## Layout
 

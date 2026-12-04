@@ -4,7 +4,7 @@
 #
 #   Rscript app/prepare_realtime_data.R
 #
-# The fitted model is kept (in-sample, as on the rest of the page). Its inputs are replaced by what was known
+# The fitted model is kept (the page's first model run; FIT_DIR). Its inputs are replaced by what was known
 # on the 10th of month t, for the prediction of month t:
 #   - cases (last month, 12-month mean): each of the last 12 months as entered in SIVEP by then (DT_DIGIT),
 #     i.e. the model's counts minus the cases entered later; plus a nowcast of the missing ones (completeness by
@@ -26,12 +26,17 @@ suppressPackageStartupMessages({ library(data.table); library(jsonlite); library
 root <- normalizePath(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE))), ".."))
 cfg <- read_yaml(file.path(root, "pipeline/config.yml"))
 sivep_dir <- path.expand("~/pixelMalariaBrazil_secrets/sivep")
-fit_dir <- file.path(root, "results/locality_models_2km/caselags")
+# the INLA fit behind the page's first model run (FIT_DIR=...; default the hold-out fit to 2023)
+fit_dir <- Sys.getenv("FIT_DIR", file.path(root, "results/holdout_2km/train2023/caselags"))
 DAY <- 10L; BUF <- pi * 2^2
 
 ad <- readLines(file.path(root, "app/data/app_data.js"), warn = FALSE)
 ad <- fromJSON(sub(";\\s*$", "", sub("^window.APP_DATA = ", "", paste(ad, collapse = ""))), simplifyVector = FALSE)
-ids <- unlist(ad$locs$id); N <- length(ids)
+# the page lists localities by code; the mapping (prepare_app_data.R) gives their ids, in the page's order
+cmap <- fread(Sys.getenv("LOCALITY_CODES", path.expand("~/pixelMalariaBrazil_secrets/app_locality_codes.csv")),
+              colClasses = list(character = "unique_id"))[order(index)]
+if (!identical(cmap$code, unlist(ad$locs$id))) stop("Locality codes don't match app_data.js: rerun prepare_app_data.R")
+ids <- cmap$unique_id; N <- length(ids)
 yr <- as.integer(names(ad$models[[1]]$years)[1])
 T0 <- yr * 12L                                    # t = year*12 + month; target months T0+1 .. T0+12
 cat("App:", N, "localities, year", yr, "\n")
@@ -39,7 +44,10 @@ mstart <- function(t) as.IDate(sprintf("%d-%02d-01", (t - 1L) %/% 12L, (t - 1L) 
 plan_date <- function(t) mstart(t) + (DAY - 1L)
 
 # ---- the fit's inputs and coefficients ------------------------------------------------------------
-cb <- fread(Sys.glob(file.path(fit_dir, "insample_*/All_contributions.csv.gz"))[1])
+cf <- Sys.glob(file.path(fit_dir, c("holdout_*", "insample_*"), "All_contributions.csv.gz"))
+if (!length(cf)) stop("No All_contributions.csv.gz under ", fit_dir)
+cat("Fit:", cf[1], "\n")
+cb <- fread(cf[1])
 cb[, unique_id := as.character(unique_id)]
 cb <- cb[unique_id %in% ids][, t := year * 12L + month]
 terms <- c("log_cases_lag1", "log_cases_m12", "zero_lag1", "z_forest_area_prop", "z_population", "z_edge_change_lag1",
@@ -82,7 +90,7 @@ Fcdf <- tr[, .(cdf = list(ecdf(x))), by = uf]
 F_at <- function(st, x) { f <- Fcdf[uf == st, cdf]; if (!length(f)) 1 else f[[1]](x) }
 
 # ---- cases as known on the 10th of each target month ----------------------------------------------------
-known <- vector("list", 12)
+known <- vector("list", 12); tok <- vector("list", 12)
 for (k in 1:12) {
   t <- T0 + k; pd <- plan_date(t); us <- (t - 12L):(t - 1L)
   late <- s[u %in% us & e > pd, .N, by = .(unique_id, u)]
@@ -98,6 +106,7 @@ for (k in 1:12) {
   d[, nc := rep + fifelse(F < 1 & wsum > 0, (obs + 0.5) * (1 - F) / F * w / wsum, 0)]
   known[[k]] <- d[, .(t = t, lag_final = final[u == t - 1L], lag_rep = rep[u == t - 1L], lag_nc = nc[u == t - 1L],
                       F_last = F[u == t - 1L], m12_final = mean(final), m12_rep = mean(rep), m12_nc = mean(nc)), by = unique_id]
+  tok[[k]] <- d[, .(unique_id, t = t, u, cases_rep = rep, cases_nc = nc)]   # per history month, for the transformer
   L <- d[u == t - 1L]
   cat(sprintf("  plan %s: last month %s of %s cases entered (%.0f%%); nowcast %s; months before: %.1f%% entered\n",
       format(pd), format(sum(L$rep, na.rm = TRUE), big.mark = ","), format(sum(L$final, na.rm = TRUE), big.mark = ","),
@@ -131,6 +140,38 @@ Dk <- rbindlist(lapply(T0 + 1:12, function(t) {
 }))
 cat(sprintf("Alerta known on the 10th of the next month: %.1f km² of %.1f km² detected in %d and eventually published\n",
             Dk[, sum(pri_last + sec_last)] / 1e6, av[d >= T0 & d < T0 + 12L, sum(deforestation_m2)] / 1e6, yr))
+
+# ---- the transformer's inputs as known on the 10th of each target month t ---------------------------
+# The transformer reads a sequence of monthly tokens (dl/model.py), so its inputs are replaced token by token:
+#   cases of the 12 months before t: as entered by then (cases_rep) and with the nowcast (cases_nc);
+#     months t-24 .. t-13 keep their final counts (over 98% entered by then)
+#   covariates of the tokens in year yr (up to and including t), built as for the INLA terms above:
+#     forest area, population: yr - 1 maps; edge change: latest change known; deforestation: Alerta published by t
+# Tokens before year yr keep the panel's values. dl/predict_realtime.py reads this file. Holds case counts: stays
+# with the data (out_dir), outside the repository.
+TU <- rbindlist(lapply(T0 + 1:12, function(t) data.table(t = t, u = (T0 + 1L):t)))
+YT <- CJ(unique_id = ids, k = seq_len(nrow(TU)))[, `:=`(t = TU$t[k], u = TU$u[k])][, k := NULL]
+YT[yearly[year == yr - 1L], on = .(unique_id), `:=`(forest_area_prop = i.forest_area_prop, population = i.population)]
+YT[, y1 := pmin((u - 2L) %/% 12L, yr - 1L)][, y0 := y1 - 1L]
+YT[yearly, on = .(unique_id, y1 = year), e1 := i.edge_prop]
+YT[yearly, on = .(unique_id, y0 = year), e0 := i.edge_prop]
+YT[, `:=`(edge_change_lag1 = e1 - e0, y1 = NULL, y0 = NULL, e1 = NULL, e0 = NULL)]
+DT <- rbindlist(lapply(seq_len(nrow(TU)), function(k) {
+  t <- TU$t[k]; uu <- TU$u[k]
+  av[kn <= t & d >= uu - 24L & d <= uu - 1L,
+     .(pri_last = sum(deforestation_m2[defo_type == "primary" & d == uu - 1L]),
+       sec_last = sum(deforestation_m2[defo_type == "secondary" & d == uu - 1L]),
+       pri_12 = sum(deforestation_m2[defo_type == "primary" & d >= uu - 12L]),
+       pri_prev = sum(deforestation_m2[defo_type == "primary" & d < uu - 12L])), by = unique_id][, `:=`(t = t, u = uu)]
+}))
+YT[DT, on = .(unique_id, t, u), `:=`(pl = i.pri_last, sl = i.sec_last, p12 = i.pri_12, pp = i.pri_prev)]
+for (v in c("pl", "sl", "p12", "pp")) set(YT, which(is.na(YT[[v]])), v, 0)
+YT[, `:=`(primary_prop_lag1 = pl / 1e6 / BUF, secondary_prop_lag1 = sl / 1e6 / BUF,
+          deforestation_change_12mo_period_primary = (p12 - pp) / 1e6 / BUF, pl = NULL, sl = NULL, p12 = NULL, pp = NULL)]
+TI <- merge(rbindlist(tok), YT, by = c("unique_id", "t", "u"), all = TRUE)
+fti <- file.path(path.expand(cfg$out_dir), sprintf("transformer_inputs_%d.csv.gz", yr))
+fwrite(TI, fti)
+cat(sprintf("Wrote %s: %s rows (locality x target month x input month)\n", fti, format(nrow(TI), big.mark = ",")))
 
 # ---- assemble the change in log(mu) -------------------------------------------------------------------
 X <- cb[t > T0 & t <= T0 + 12L, c("unique_id", "t", paste0("x_", terms)), with = FALSE]
@@ -166,6 +207,34 @@ w <- w[!is.na(n)][, wm := fifelse(mday(n) >= DAY, month(n), month(n) - 1L) + 12L
 w <- w[wm >= 1L & wm <= 12L & unique_id %in% ids]
 W <- w[, .N, by = .(j = (match(unique_id, ids) - 1L) * 12L + (wm - 1L))][order(j)]
 cat(sprintf("Window cases (Jan %d %d - Jan %d %d): %s\n", DAY, yr, DAY - 1L, yr + 1L, format(sum(W$N), big.mark = ",")))
+
+# ---- for the real-time model comparison and the nowcast draws (dl/bootstrap_compare.py --realtime,
+#      dl/nowcast_draws.py): local files in out_dir, as they hold case counts ----------------------------
+# per locality-month: INLA's hold-out eta, its case-history terms with final counts (x1-x3), the change from the
+# other real-time inputs (d_other), the changes with/without the nowcast, last month's counts, and window cases
+ph <- fread(Sys.glob(file.path(fit_dir, "holdout_*", "All_predictions.csv.gz"))[1], select = c("unique_id", "year", "month", "eta"))
+ph[, `:=`(unique_id = as.character(unique_id), t = year * 12L + month)]
+IR <- ph[X, on = .(unique_id, t)][, .(unique_id, year = (t - 1L) %/% 12L, month = (t - 1L) %% 12L + 1L, eta_final = eta,
+                                     x1, x2, x3, d_other = d_year + d_defo, d_nc, d_rep, lag_final, lag_rep, lag_nc)]
+IR[, j := (match(unique_id, ids) - 1L) * 12L + (month - 1L)]
+IR[W, on = .(j), window_cases := i.N][is.na(window_cases), window_cases := 0L][, j := NULL]
+IR[, `:=`(B1 = B[1], B2 = B[2], B3 = B[3])]
+fir <- file.path(path.expand(cfg$out_dir), sprintf("inla_realtime_%d.csv.gz", yr))
+fwrite(IR, fir); cat("Wrote", fir, "\n")
+# completeness draws: each draw takes the delays of one random month of the previous year, per state and target
+# month, so the share entered by the 10th varies as much as it did from month to month (NOWCAST_DRAWS, default 50)
+nd <- as.integer(Sys.getenv("NOWCAST_DRAWS", "50")); set.seed(324)
+Fm <- tr[uf %in% unique(substr(ids, 1, 2)), .(cdf = list(ecdf(x))), by = .(uf, m = month(n))]
+FD <- rbindlist(lapply(T0 + 1:12, function(t) { pd <- plan_date(t); us <- (t - 12L):(t - 1L)
+  rbindlist(lapply(unique(Fm$uf), function(st) { ms <- Fm[uf == st]
+    pick <- sample(nrow(ms), nd, replace = TRUE)
+    rbindlist(lapply(seq_len(nd), function(b) data.table(st = st, t = t, u = us, b = b,
+                                                         F = ms$cdf[[pick[b]]](as.integer(pd - mstart(us))))))
+  })) }))
+ffd <- file.path(path.expand(cfg$out_dir), sprintf("nowcast_completeness_draws_%d.csv.gz", yr))
+fwrite(FD, ffd)
+cat(sprintf("Wrote %s: %d draws; share of last month entered by the 10th, 5-95%% across draws: %s\n", ffd, nd,
+    FD[u == t - 1L, sprintf("%.2f to %.2f", quantile(F, .05), quantile(F, .95))]))
 
 stn <- c("11" = "Rondônia", "12" = "Acre", "13" = "Amazonas", "14" = "Roraima", "15" = "Pará",
          "16" = "Amapá", "17" = "Tocantins", "21" = "Maranhão", "51" = "Mato Grosso")
