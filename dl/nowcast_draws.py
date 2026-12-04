@@ -17,7 +17,9 @@ Per model and budget, over the 12 months:
   robust        share of the page's plan chosen in at least 90% of draws
   share         share of the year's planning-window cases reached by a draw's plan (median, 5-95%)
   share_point   the page's plan; share_mean: ranking by expected cases averaged over the draws
-Writes results/dl/nowcast_draws_<year>.csv (summary numbers only).
+Writes results/dl/nowcast_draws_<year>.csv (summary numbers only). With the runs that have mining
+(--inla .../caselags/mining/holdout_2024 --run results/dl/train2023_mining), the real-time files of those runs
+(inla_realtime_<year>_mining.csv.gz, the Alerta mining inputs as known) and results/dl/nowcast_draws_<year>_mining.csv.
 """
 import argparse
 import sys
@@ -50,10 +52,19 @@ def main():
 
     model, panel, args = load_run(a.run, None, a.device)
     ti, yr = read_inputs(RT / f"transformer_inputs_{a.year}.csv.gz", panel)
+    mining = "mine_alerta_w10" in panel.meta["features"]
+    sfx = "_mining" if mining else ""
+    if mining != (Path(a.inla).parent.name == "mining"):
+        raise SystemExit("Pair the runs with mining (--inla .../caselags/mining/holdout_<year>) or both without")
+    mr = None
+    if mining:
+        mr = pd.read_csv(RT / f"mining_realtime_{yr}.csv.gz", dtype={"unique_id": str})
+        mr = mr[mr.unique_id.isin(set(panel.ids))].copy()
+        mr["li"] = mr.unique_id.map({u: i for i, u in enumerate(panel.ids)})
     fd = pd.read_csv(RT / f"nowcast_completeness_draws_{yr}.csv.gz", dtype={"st": str})
     if fd.b.max() < a.draws:
         raise SystemExit(f"Only {fd.b.max()} completeness draws: rerun prepare_realtime_data.R with NOWCAST_DRAWS={a.draws}")
-    ir = pd.read_csv(RT / f"inla_realtime_{yr}.csv.gz", dtype={"unique_id": str})
+    ir = pd.read_csv(RT / f"inla_realtime_{yr}{sfx}.csv.gz", dtype={"unique_id": str})
     size_i, p0_i = hyper(Path(a.inla).parent)
     li_of = {u: i for i, u in enumerate(panel.ids)}
     ir["li"] = ir.unique_id.map(li_of)
@@ -78,7 +89,7 @@ def main():
     miss_tot = np.zeros((D, n_m))
     t0 = time.time()
     for k, t in enumerate(months):
-        m = Month(panel, ti, t, args["window"])
+        m = Month(panel, ti, t, args["window"], mr)
         cr = m.case_rows                                         # rows: locality x the 12 months before t
         rep = cr.cases_rep.to_numpy(float)
         st = cr.unique_id.str[:2].to_numpy()
@@ -145,7 +156,7 @@ def main():
     res["draws"] = D
     pd.set_option("display.width", 220)
     print("\n" + res.drop(columns="draws").round(3).to_string(index=False))
-    out = ROOT / f"results/dl/nowcast_draws_{yr}.csv"
+    out = ROOT / f"results/dl/nowcast_draws_{yr}{sfx}.csv"
     res.to_csv(out, index=False)
     print(f"\nWrote {out}")
 

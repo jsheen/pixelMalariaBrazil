@@ -18,7 +18,9 @@ The local page (app/index.html with app/data/) is left as it is. The copy writte
             can't be read back from the "why this locality" panel)
   rounded   predictions to 3 significant digits and contributions and real-time changes to 2 decimals, so
             they can't be inverted exactly to recover counts
-  kept      predictions, ranks, input effects, the Compare tab's aggregate scores, state-level reporting delays
+  kept      predictions, ranks, input effects, the Compare tab's aggregate scores, state-level reporting delays,
+            for the model runs with the mining inputs only (labels containing "mining"; docs/mining_ablation.md):
+            the public page has no switch between the runs without and with mining
 The page notices data/public.js and hides its observed-case charts and columns.
 """
 import argparse
@@ -75,6 +77,9 @@ def main():
     head, d = load(src / "app_data.js")
     L = d["locs"]                                       # public coordinates: isolated villages anywhere in their municipality
     L["lat"], L["lon"] = L.pop("lat_pub"), L.pop("lon_pub")
+    d["models"] = [m for m in d["models"] if "mining" in m["label"].lower()]
+    if len(d["models"]) != 2:
+        raise SystemExit("Expected two model runs with mining (INLA and transformer) in app_data.js")
     for m in d["models"]:
         for k in ("sources", "irr_source"):
             m.pop(k, None)
@@ -105,28 +110,33 @@ def main():
                 dump(out / "data/contrib" / f.name, h, o, ");")
     dump(out / "data/app_data.js", head, d)
 
-    # transformer explanations: rounded
-    for f in sorted(src.glob("contrib/dl_*.js")):
+    # transformer explanations (the run with mining): rounded
+    for f in sorted(src.glob("contrib/dlm_*.js")):
         h, o = load(f)
         o["v"] = {g: rnd(a) for g, a in o["v"].items()}
         dump(out / "data/contrib" / f.name, h, o, ");")
-    shutil.copy(src / "explain_dl.js", out / "data/explain_dl.js")
+    shutil.copy(src / "explain_dl_mining.js", out / "data/explain_dl_mining.js")
 
-    # real time: keep the changes in log(mu) (rounded) and state-level completeness; no counts
+    # real time: keep the changes in log(mu) (rounded) and state-level completeness; no counts. realtime.js keeps
+    # only what both runs share (the INLA run without mining's changes are dropped); the runs' own changes are in
+    # realtime_mining.js (INLA) and realtime_dl_mining.js (transformer)
     head, r = load(src / "realtime.js")
     mask = [None if v is None else 0 for v in r["lag_nc"]]
-    r.update(dnc=rnd(r["dnc"]), draw=rnd(r["draw"]), lag_nc=mask, lag_rep=mask,
+    r.update(dnc=[], draw=[], lag_nc=mask, lag_rep=mask,
              window={"start_day": r["window"]["start_day"], "j": [], "n": []})
     dump(out / "data/realtime.js", head, r)
-    head, rd = load(src / "realtime_dl.js")
+    head, ri = load(src / "realtime_mining.js")
+    ri.update(dnc=rnd(ri["dnc"]), draw=rnd(ri["draw"]))
+    dump(out / "data/realtime_mining.js", head, ri)
+    head, rd = load(src / "realtime_dl_mining.js")
     for k in ("dnc", "draw"):
         rd[k] = rnd(rd[k])
     for k in ("p0nc", "p0raw"):
         rd[k] = [sig(v) for v in rd[k]]
-    dump(out / "data/realtime_dl.js", head, rd)
+    dump(out / "data/realtime_dl_mining.js", head, rd)
 
     # aggregates and maps, as they are
-    for f in ["compare.js", "delays.js", "states.js", "munis.js", "areas.js"]:
+    for f in ["compare_mining.js", "delays.js", "states.js", "munis.js", "areas.js"]:
         shutil.copy(src / f, out / "data" / f)
     (out / "data/public.js").write_text(
         "window.PUBLIC_BUILD = " + json.dumps({"created": datetime.now().strftime("%Y-%m-%d %H:%M")}) + ";\n")

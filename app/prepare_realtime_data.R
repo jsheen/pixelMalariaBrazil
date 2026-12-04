@@ -16,11 +16,19 @@
 #     (pipeline/pull_alerta_vintages.py), in place of the yearly MapBiomas totals spread over months
 #   - climate: unchanged (ERA5-Land for last month is out by about the 8th)
 #   - El Niño: unchanged (same for every locality, so it doesn't move the ranking)
+#   - mining (fits with MINING=1 only): the garimpo map is the previous year's, as in the hold-out, so unchanged;
+#     the 12-month Alerta illegal-mining input counts only clearings published by then
+#     (<out_dir>/mining_realtime_<year>.csv.gz from pipeline/mining_features.py)
 # Each replacement is standardised with the fit's own means/SDs and applied with the fit's coefficients as a
 # change in log(mu): dnc (with nowcast) and draw (without). The page multiplies mu by exp(d).
 # Also written: last month's counts (reported, nowcast) and the cases notified in each 10th-to-9th window.
 # Needs: app_data.js, history merged.csv, the fit's All_prep.rds and All_contributions.csv.gz, SIVEP NOTIyy
 # files for the previous, app and next year, <out_dir>/alerta_vintages.csv. Output holds case counts: local only.
+#
+# A fit with mining (FIT_DIR=.../caselags/mining) writes app/data/realtime_mining.js (window.REALTIME_MINING: its own
+# changes in log(mu), dnc and draw, for the page run LABEL, default the INLA run with "mining" in its label) and
+# <out_dir>/inla_realtime_<year>_mining.csv.gz; the transformer inputs and nowcast draws don't depend on the fit,
+# so they are left to the run without mining.
 # =================================================================
 suppressPackageStartupMessages({ library(data.table); library(jsonlite); library(yaml) })
 root <- normalizePath(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE))), ".."))
@@ -28,6 +36,7 @@ cfg <- read_yaml(file.path(root, "pipeline/config.yml"))
 sivep_dir <- path.expand("~/pixelMalariaBrazil_secrets/sivep")
 # the INLA fit behind the page's first model run (FIT_DIR=...; default the hold-out fit to 2023)
 fit_dir <- Sys.getenv("FIT_DIR", file.path(root, "results/holdout_2km/train2023/caselags"))
+MINING <- isTRUE(readRDS(file.path(fit_dir, "All_prep.rds"))$mining)
 DAY <- 10L; BUF <- pi * 2^2
 
 ad <- readLines(file.path(root, "app/data/app_data.js"), warn = FALSE)
@@ -52,7 +61,7 @@ cb[, unique_id := as.character(unique_id)]
 cb <- cb[unique_id %in% ids][, t := year * 12L + month]
 terms <- c("log_cases_lag1", "log_cases_m12", "zero_lag1", "z_forest_area_prop", "z_population", "z_edge_change_lag1",
            "z_primary_prop_lag1", "z_secondary_prop_lag1", "z_deforestation_change_12mo_period_primary",
-           "z_primary_prop_lag1:z_forest_area_prop")
+           "z_primary_prop_lag1:z_forest_area_prop", if (MINING) "z_mine_alerta_w10")
 coef1 <- function(term) { x <- cb[[paste0("x_", term)]]; ok <- abs(x) > 1e-6; median(cb[[paste0("c_", term)]][ok] / x[ok]) }
 B <- setNames(vapply(terms, coef1, 0), terms)
 cat("Coefficients:\n"); print(round(B, 4))
@@ -168,10 +177,12 @@ YT[DT, on = .(unique_id, t, u), `:=`(pl = i.pri_last, sl = i.sec_last, p12 = i.p
 for (v in c("pl", "sl", "p12", "pp")) set(YT, which(is.na(YT[[v]])), v, 0)
 YT[, `:=`(primary_prop_lag1 = pl / 1e6 / BUF, secondary_prop_lag1 = sl / 1e6 / BUF,
           deforestation_change_12mo_period_primary = (p12 - pp) / 1e6 / BUF, pl = NULL, sl = NULL, p12 = NULL, pp = NULL)]
-TI <- merge(rbindlist(tok), YT, by = c("unique_id", "t", "u"), all = TRUE)
-fti <- file.path(path.expand(cfg$out_dir), sprintf("transformer_inputs_%d.csv.gz", yr))
-fwrite(TI, fti)
-cat(sprintf("Wrote %s: %s rows (locality x target month x input month)\n", fti, format(nrow(TI), big.mark = ",")))
+if (!MINING) {
+  TI <- merge(rbindlist(tok), YT, by = c("unique_id", "t", "u"), all = TRUE)
+  fti <- file.path(path.expand(cfg$out_dir), sprintf("transformer_inputs_%d.csv.gz", yr))
+  fwrite(TI, fti)
+  cat(sprintf("Wrote %s: %s rows (locality x target month x input month)\n", fti, format(nrow(TI), big.mark = ",")))
+}
 
 # ---- assemble the change in log(mu) -------------------------------------------------------------------
 X <- cb[t > T0 & t <= T0 + 12L, c("unique_id", "t", paste0("x_", terms)), with = FALSE]
@@ -188,12 +199,22 @@ X[, `:=`(zfa = fifelse(is.na(fa), x4, z("forest_area_prop", fa)),
          zdc = z("deforestation_change_12mo_period_primary", (pri_12 - pri_prev) / 1e6 / BUF))]
 X[, `:=`(d_year = B[4] * (zfa - x4) + B[5] * (zpop - x5) + B[6] * (zec - x6),
          d_defo = B[7] * (zp - x7) + B[8] * (zs - x8) + B[9] * (zdc - x9) + B[10] * (zp * zfa - x10))]
+if (MINING) {                               # Alerta illegal mining as known on the 10th: the u = t row
+  fm <- file.path(path.expand(cfg$out_dir), sprintf("mining_realtime_%d.csv.gz", yr))
+  if (!file.exists(fm)) stop("Missing ", fm, ": run pipeline/mining_features.py")
+  mr <- fread(cmd = paste("gzip -dc", shQuote(fm)), select = c("unique_id", "t", "u", "mine_alerta_w10"))
+  mr <- mr[t == u][, unique_id := as.character(unique_id)]
+  X[mr, on = .(unique_id, t), ma := i.mine_alerta_w10]
+  X[, d_defo := d_defo + B[11] * (fifelse(is.na(ma), x11, z("mine_alerta_w10", ma)) - x11)]
+  cat(sprintf("Mining: as known on the 10th, the Alerta input is below its hold-out value for %.1f%% of locality-months\n",
+              100 * X[, mean(z("mine_alerta_w10", ma) < x11 - 1e-6, na.rm = TRUE)]))
+}
 dcase <- function(lag, m12) with(X, B[1] * (log1p(lag) - x1) + B[2] * (log1p(m12) - x2) + B[3] * ((lag == 0) - x3))
 X[, `:=`(d_nc = dcase(lag_nc, m12_nc), d_rep = dcase(lag_rep, m12_rep))]
 X <- X[!is.na(d_nc + d_year + d_defo)]
 X[, `:=`(dnc = d_year + d_defo + d_nc, draw = d_year + d_defo + d_rep)]
 q <- function(v) sprintf("median %+.3f, 5-95%% %+.2f to %+.2f", median(v), quantile(v, .05), quantile(v, .95))
-cat("Change in log(mu), by input:\n  yearly layers:", q(X$d_year), "\n  deforestation:", q(X$d_defo),
+cat("Change in log(mu), by input:\n  yearly layers:", q(X$d_year), if (MINING) "\n  deforestation + mining:" else "\n  deforestation:", q(X$d_defo),
     "\n  cases + nowcast:", q(X$d_nc), "\n  cases, no nowcast:", q(X$d_rep), "\n")
 
 idx <- (match(X$unique_id, ids) - 1L) * 12L + (X$t - T0 - 1L)
@@ -219,8 +240,18 @@ IR <- ph[X, on = .(unique_id, t)][, .(unique_id, year = (t - 1L) %/% 12L, month 
 IR[, j := (match(unique_id, ids) - 1L) * 12L + (month - 1L)]
 IR[W, on = .(j), window_cases := i.N][is.na(window_cases), window_cases := 0L][, j := NULL]
 IR[, `:=`(B1 = B[1], B2 = B[2], B3 = B[3])]
-fir <- file.path(path.expand(cfg$out_dir), sprintf("inla_realtime_%d.csv.gz", yr))
+fir <- file.path(path.expand(cfg$out_dir), sprintf("inla_realtime_%d%s.csv.gz", yr, if (MINING) "_mining" else ""))
 fwrite(IR, fir); cat("Wrote", fir, "\n")
+if (MINING) {
+  labs <- vapply(ad$models, function(m) m$label, "")
+  label <- Sys.getenv("LABEL", labs[grepl("mining", labs, ignore.case = TRUE) & !grepl("transformer", labs, ignore.case = TRUE)][1])
+  if (is.na(label) || !label %in% labs) stop("No INLA run with mining on the page: set LABEL")
+  out <- list(label = label, year = yr, created = format(Sys.time(), "%Y-%m-%d %H:%M"), dnc = arr(X$dnc, 4), draw = arr(X$draw, 4))
+  fo <- file.path(root, "app/data/realtime_mining.js")
+  writeLines(paste0("window.REALTIME_MINING = ", toJSON(out, auto_unbox = TRUE, na = "null", digits = NA), ";"), fo)
+  cat("Wrote", fo, sprintf("(%.1f MB) for '%s'\n", file.size(fo) / 1e6, label))
+  quit(save = "no")
+}
 # completeness draws: each draw takes the delays of one random month of the previous year, per state and target
 # month, so the share entered by the 10th varies as much as it did from month to month (NOWCAST_DRAWS, default 50)
 nd <- as.integer(Sys.getenv("NOWCAST_DRAWS", "50")); set.seed(324)

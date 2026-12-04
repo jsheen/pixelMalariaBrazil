@@ -126,6 +126,9 @@
     <h1>Malaria hotspot targeting</h1>
     <div class="sub" id="created"></div>
     <div class="tabs" id="mainTabs"><button data-tab="map" class="on">Targeting</button><button data-tab="cmp">Compare</button><button data-tab="fx">Effects</button><button data-tab="delay">Delays</button></div>
+    <div id="miningPick" style="display:none"><h2>Mining in the models</h2>
+      <div class="seg" id="miningSeg"><button data-v="0" class="on">Not in the models</button><button data-v="1">In the models</button></div>
+      <div class="sub" id="miningNote" style="margin-top:4px"></div></div>
 
     <div class="tgt">
     <h2>Model</h2>
@@ -281,6 +284,10 @@
 <script src="data/realtime.js"></script>
 <script src="data/realtime_dl.js"></script>
 <script src="data/explain_dl.js"></script>
+<script src="data/realtime_mining.js"></script>
+<script src="data/realtime_dl_mining.js"></script>
+<script src="data/explain_dl_mining.js"></script>
+<script src="data/compare_mining.js"></script>
 <script src="data/mining.js"></script>
 <script src="data/history.js"></script>
 <script src="data/compare.js"></script>
@@ -306,7 +313,18 @@ const signed = x => (x >= 0 ? "+" : "−") + Math.abs(Math.round(x)).toLocaleStr
 const pct = x => isNaN(x) ? "–" : (100 * x).toFixed(1) + "%";
 const $ = id => document.getElementById(id);
 
-const S = { rt: 10, view: "month", model: 0, year: null, month: 1, metric: "expected", k: 5, budget: 100, state: "" };
+const S = { rt: 10, view: "month", model: 0, year: null, month: 1, metric: "expected", k: 5, budget: 100, state: "", mining: false };
+// Mining in the models: each model type (INLA, transformer) has a run without and one with the mining inputs
+// (docs/mining_ablation.md). The switch shows one pair at a time; the public page has only the pair with mining.
+const isMining = m => /mining/i.test(m.label), isDL = m => /transformer/i.test(m.label);
+const BOTH_MINING = D.models.some(isMining) && D.models.some(m => !isMining(m));
+S.mining = D.models.some(isMining) && (PUB || !BOTH_MINING);
+const pairModels = () => D.models.map((m, i) => i).filter(i => isMining(D.models[i]) === S.mining);
+S.model = pairModels()[0] ?? 0;
+// per-run page files: each names the run (label) it belongs to
+const byLabel = (m, ...xs) => xs.find(x => x && x.label === m.label && String(x.year) === String(S.year));
+const explainFor = m => byLabel(m, window.EXPLAIN_DL, window.EXPLAIN_DL_MINING);
+const compareData = () => S.mining && window.COMPARE_MINING ? window.COMPARE_MINING : window.COMPARE;
 
 // ---------- hurdle NB (INLA zeroinflatednbinomial0) ----------
 function hurdleMean(mu, s, p0) { return (1 - p0) * mu / -Math.expm1(-s * Math.log1p(mu / s)); }
@@ -333,14 +351,16 @@ function p0At(j, raw) {
 // nowcast (per state: missing ≈ (reported + 0.5)(1 − F)/F with F the share usually in by day d, shared out to
 // localities in proportion to reported + 0.5 × their 12-month mean). The model's case-history terms
 // (cases last month, 12-month mean, no cases last month) are updated with these counts; everything else is unchanged.
-const RT = window.REALTIME, RTDL = window.REALTIME_DL;
+const RT = window.REALTIME;
 // which real-time inputs a model run has: INLA runs are adjusted term by term (RT.dnc, RT.draw: change in log mu);
-// the transformer is re-run on the real-time inputs (dl/predict_realtime.py: RTDL, the same changes plus its p0)
-function rtKind(m) {
-  if (m.contrib) return "inla";
-  if (RTDL && RTDL.label === m.label && String(RTDL.year) === String(S.year)) return "dl";
-  return null;
+// the transformer is re-run on the real-time inputs (dl/predict_realtime.py: the same changes plus its p0)
+// INLA without mining: RT (realtime.js); with mining: REALTIME_MINING; transformers: REALTIME_DL(_MINING)
+function rtSrc(m) {
+  if (isDL(m)) return byLabel(m, window.REALTIME_DL, window.REALTIME_DL_MINING);
+  if (!m.contrib) return null;
+  return isMining(m) ? byLabel(m, window.REALTIME_MINING) : RT;
 }
+function rtKind(m) { return rtSrc(m) ? (isDL(m) ? "dl" : "inla") : null; }
 let rtCache = {};
 function rtInputs() {
   // real time: every model input as known on the planning day (app/prepare_realtime_data.R precomputes the
@@ -351,14 +371,14 @@ function rtInputs() {
   const kind = rtKind(model());
   const ok = S.rt > 0 && RT && String(RT.year) === String(S.year) && kind;
   if (!ok) { rtCache = { key, mu, lag, live: false }; return rtCache; }
-  const src = kind === "dl" ? RTDL : RT;
+  const src = rtSrc(model());
   const muRaw = mu.slice(), nc = lag.slice(), rep = new Float64Array(mu.length).fill(NaN);
   const p0 = kind === "dl" ? new Float64Array(mu.length).fill(NaN) : null, p0Raw = p0 ? p0.slice() : null;
   for (let j = 0; j < mu.length; j++) {
     if (src.dnc[j] == null || RT.lag_nc[j] == null) continue;
     muRaw[j] = mu[j] * Math.exp(src.draw[j]); mu[j] *= Math.exp(src.dnc[j]);
     nc[j] = RT.lag_nc[j]; rep[j] = RT.lag_rep[j];
-    if (p0) { p0[j] = RTDL.p0nc[j]; p0Raw[j] = RTDL.p0raw[j]; }
+    if (p0) { p0[j] = src.p0nc[j]; p0Raw[j] = src.p0raw[j]; }
   }
   rtCache = { key, mu, muRaw, lag: nc, reported: rep, final: lag, live: true, kind, p0, p0Raw };
   return rtCache;
@@ -739,7 +759,7 @@ function drawArea() {
 }
 // public build: how plans did in the hold-out, from the Compare tab's aggregate scores (no locality counts)
 function publicScoreTile() {
-  const C = window.COMPARE, M = C && C.modes && (rtInputs().live ? C.modes.realtime : C.modes.hindsight);
+  const C = compareData(), M = C && C.modes && (rtInputs().live ? C.modes.realtime : C.modes.hindsight);
   const rule = /transformer/i.test(model().label) ? (rtInputs().live ? "Transformer + nowcast" : "Transformer") : (rtInputs().live ? "INLA + nowcast" : "INLA (case lags)");
   const sh = M && M.share[rule];
   const pctB = S.budget / N, k = sh ? sh.budget.reduce((b, v, i) => Math.abs(Math.log(v / pctB)) < Math.abs(Math.log(sh.budget[b] / pctB)) ? i : b, 0) : -1;
@@ -851,8 +871,26 @@ $("export").addEventListener("click", () => {
 
 // ---------- controls ----------
 $("created").textContent = `Data built ${D.created} · ${N.toLocaleString()} localities`;
-D.models.forEach((m, i) => $("model").add(new Option(m.label, i)));
-if (D.models.length < 2) $("modelPick").innerHTML = `<div class="sub" style="margin-top:6px">${D.models[0].label}</div>`;
+function fillModels() {
+  $("model").innerHTML = ""; pairModels().forEach(i => $("model").add(new Option(D.models[i].label, i)));
+  $("model").value = S.model;
+}
+if (D.models.length < 2) $("modelPick").innerHTML = `<div class="sub" style="margin-top:6px">${D.models[0].label}</div>`; else fillModels();
+if (BOTH_MINING && !PUB) {
+  $("miningPick").style.display = "";
+  const note = () => $("miningNote").textContent = S.mining
+    ? "INLA and the transformer with distance-weighted mining inputs: garimpo (previous year's map) and new illegal-mining clearings (Alerta, past 12 months; in real time, those published by the 10th)."
+    : "INLA and the transformer without mining inputs. Mining clearings are shown on the map only.";
+  note();
+  $("miningSeg").querySelectorAll("button").forEach(b => b.onclick = () => {
+    $("miningSeg").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
+    const dl = isDL(model()); S.mining = b.dataset.v === "1";
+    S.model = pairModels().find(i => isDL(D.models[i]) === dl) ?? pairModels()[0];
+    fillModels(); fillYears(); note(); closeWhy();
+    const t = document.querySelector("#mainTabs button.on").dataset.tab;
+    if (t === "fx") drawEffects(); else if (t === "cmp") drawCompare(); else render();
+  });
+}
 function fillYears() {
   const ys = Object.keys(model().years).sort();
   $("year").innerHTML = ""; ys.forEach(y => $("year").add(new Option(y, y)));
@@ -923,6 +961,8 @@ const CT = {   // label, group, how to show the value it multiplies
   "c_z_population": ["Population", "Population and access", z => sd(z)],
   "c_z_unpaved_km": ["Unpaved roads", "Population and access", z => sd(z)],
   "c_z_paved_km": ["Paved roads", "Population and access", z => sd(z)],
+  "c_z_mine_map_w10": ["Garimpo nearby (previous year's map)", "Mining", z => sd(z)],
+  "c_z_mine_alerta_w10": ["New illegal-mining clearings nearby, past 12 months", "Mining", z => sd(z)],
   "c_tmax_grouped": ["Temperature (last month)", "Climate", (x, r) => `${r.temp_c_monthly_max_lag1.toFixed(1)} °C max`],
   "c_ptot_grouped": ["Rainfall (last month)", "Climate", (x, r) => `${Math.round(r.precip_mm_monthly_total_lag1)} mm`],
   "c_ONI_grouped": ["El Niño (ONI, last month)", "Climate", (x, r) => `ONI ${r.ONI_lag1.toFixed(2)}`],
@@ -936,8 +976,8 @@ function openWhy(i) {
   whyI = i; const m = model(), box = $("why"); box.style.display = "block";
   const head = `<button class="x" onclick="closeWhy()" aria-label="Close">×</button><h3>${locName(i)}</h3>` +
     `<div class="sub">${L_.state[i]} · ${munName(L_.mun[i])}</div>`;
-  const XD = window.EXPLAIN_DL;
-  if (!m.contrib && XD && m.label === XD.label && +S.year === XD.year) return openWhyDL(i, m, box, head, XD);
+  const XD = explainFor(m);
+  if (!m.contrib && XD) return openWhyDL(i, m, box, head, XD);
   if (!m.contrib) { box.innerHTML = head + `<p class="note">No breakdown for this model run.</p>`; return; }
   box.innerHTML = head + `<p class="sub">Loading…</p>`;
   loadContrib(m, L_.mun[i], o => {
@@ -1050,13 +1090,16 @@ const TERMS = [
     ["z_population", "Population", "per SD"],
     ["z_unpaved_km", "Unpaved roads", "per SD"],
     ["z_paved_km", "Paved roads", "per SD"]]],
+  ["Mining nearby (distance-weighted, half weight at 10 km)", [
+    ["z_mine_map_w10", "Garimpo, previous year's map", "per SD of log(1 + ha)"],
+    ["z_mine_alerta_w10", "New illegal-mining clearings, past 12 months", "per SD of log(1 + ha)"]]],
   ["Season", [["month_control_cosine", "Seasonal curve", "per unit of the curve"]]],
 ];
 const FXCOL = [getVar("--series-1"), getVar("--target")];
 let fxMode = "inla";
 const FX_INLA_LEDE = document.getElementById("fxLede").innerHTML;
 function drawEffects() {
-  const XD = window.EXPLAIN_DL;
+  const XD = S.mining ? window.EXPLAIN_DL_MINING : window.EXPLAIN_DL;
   $("fxMode").style.display = XD ? "" : "none";
   $("fxMode").innerHTML = `<button data-m="inla">INLA</button><button data-m="dl">Transformer</button>`;
   $("fxMode").querySelectorAll("button").forEach(b => { b.classList.toggle("on", b.dataset.m === fxMode);
@@ -1064,7 +1107,7 @@ function drawEffects() {
   $("fxVarWrap").style.display = fxMode === "dl" && XD && XD.variables ? "" : "none";
   if (fxMode === "dl" && XD) return drawEffectsDL(XD);
   $("fxLede").innerHTML = FX_INLA_LEDE;
-  const ms = D.models.filter(m => m.irr);
+  const ms = D.models.filter(m => m.irr && isMining(m) === S.mining);
   const get = (m, t) => { const i = m.irr.term.indexOf(t); return i < 0 ? null : { est: m.irr.est[i], lo: m.irr.lo[i], hi: m.irr.hi[i] }; };
   const fitLab = m => m.label.replace(/\s*\(.*\)\s*$/, "") + (m.train_end ? ", fit to 2004–" + m.train_end : ", fit to all years");
   $("fxLegend").style.display = ms.length > 1 ? "flex" : "none";
@@ -1170,7 +1213,7 @@ const bpct = b => (100 * b) + "%";
 const pp = (e, lo, hi) => `${e >= 0 ? "+" : "−"}${Math.abs(100 * e).toFixed(1)} <span class="ci">[${(100 * lo).toFixed(1)}, ${(100 * hi).toFixed(1)}]</span>`;
 let cmpMode = null;
 function drawCompare() {
-  const C = window.COMPARE;
+  const C = compareData();
   if (!C || !C.modes) { $("cmpLede").textContent = "No comparison data: run dl/bootstrap_compare.py, then Rscript app/prepare_compare_data.R"; return; }
   if (!cmpMode || !C.modes[cmpMode]) cmpMode = C.modes.realtime ? "realtime" : "hindsight";
   const M = C.modes[cmpMode], rt = cmpMode === "realtime";
@@ -1178,7 +1221,7 @@ function drawCompare() {
     `<button data-m="hindsight">Hindsight (final inputs)</button>`;
   $("cmpMode").querySelectorAll("button").forEach(b => { b.classList.toggle("on", b.dataset.m === cmpMode);
     b.onclick = () => { cmpMode = b.dataset.m; drawCompare(); }; });
-  $("cmpTitle").textContent = `Model comparison, ${C.year} hold-out`;
+  $("cmpTitle").textContent = `Model comparison, ${C.year} hold-out${BOTH_MINING ? (C.mining ? ": models with mining inputs" : ": models without mining inputs") : ""}`;
   $("cmpLede").innerHTML = `Both models were fitted to 2004–${C.year - 1} and predict every month of ${C.year} out of sample. ` +
     (rt ? `<b>Real time:</b> each month is planned on the 10th with what was known then: last month's cases as entered by then
       (plus the nowcast of the ones still missing), last year's maps and the deforestation alerts already published.

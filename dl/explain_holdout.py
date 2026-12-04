@@ -12,6 +12,8 @@ prediction would move if this locality looked typical on that one input. Effects
 Writes, for the page's "why this locality" panel (no case counts):
   app/data/contrib/dl_<municipality>.js   per locality-month: the effect of each group and the total
   app/data/explain_dl.js                  the groups, the run's label and the year
+A run with the mining inputs (dl/prepare.py --mining) gets a "Mining nearby" group and writes contrib/dlm_*.js and
+app/data/explain_dl_mining.js (window.EXPLAIN_DL_MINING) instead, so both runs can be on the page.
 """
 import argparse
 import json
@@ -40,6 +42,8 @@ GROUPS = {
     "state":       ("State", [], None, "state"),
     "loc":         ("Locality effect (learned)", [], None, "loc"),
 }
+MINE = [f"mine_{s}_w{k}" for s in ("map", "alerta") for k in (2, 5, 10, 25)]
+MINING_GROUP = ("Mining nearby", MINE, None, None)
 
 
 # every input the model reads, for the Effects tab's table: (name, label, group, how it enters)
@@ -58,6 +62,11 @@ VARS = [
     ("temp_c_monthly_max_lag1", "Temperature, monthly maximum", "Temperature", "°C, standardized (ERA5-Land)"),
     ("precip_mm_monthly_total_lag1", "Rainfall, monthly total", "Rainfall", "mm, standardized (ERA5-Land)"),
     ("any_missing", "Missing-data flag", "Data quality", "1 if any covariate was filled in"),
+    *[(f"mine_map_w{k}", f"Garimpo nearby, half weight at {k} km", "Mining nearby",
+       "log(1 + distance-weighted ha), previous year's map, standardized") for k in (2, 5, 10, 25)],
+    *[(f"mine_alerta_w{k}", f"New illegal-mining clearings, half weight at {k} km", "Mining nearby",
+       "log(1 + distance-weighted ha), past 12 months (Alerta), standardized") for k in (2, 5, 10, 25)],
+    ("alerta_known", "Alerta available", "Data quality", "1 from 2020, when the 12-month Alerta window is complete"),
     ("state", "State", "State", "learned embedding"),
     ("loc", "Locality effect", "Locality effect (learned)", "learned embedding, one per locality"),
     ("ONI_lag1", "El Niño (ONI)", "Same for every locality", "not tested: identical across localities"),
@@ -94,11 +103,14 @@ def main():
     model, panel, args = load_run(a.run, None, a.device)
     W, dev = args["window"], panel.device
     feats = panel.meta["features"]
+    mining = "mine_alerta_w10" in feats
+    groups = {**GROUPS, "mining": MINING_GROUP} if mining else GROUPS
+    key = "dlm" if mining else "dl"
     loc = torch.arange(panel.n_loc, device=dev)
     t0 = int(panel.year[0]) * 12 + int(panel.month[0])
     mean_emb = {"state": model.state(panel.state[loc]).mean(0), "loc": model.loc(loc).mean(0)}
 
-    eff = {g: np.full((panel.n_loc, 12), np.nan, np.float32) for g in list(GROUPS) + ["total"]}
+    eff = {g: np.full((panel.n_loc, 12), np.nan, np.float32) for g in list(groups) + ["total"]}
     base_all = np.full((panel.n_loc, 12), np.nan, np.float32)
     single = [v for v, *_ in VARS if v in feats]                 # covariates tested one at a time (summary only)
     effv = {v: np.full((panel.n_loc, 12), np.nan, np.float32) for v in single if v != "ONI_lag1"}
@@ -107,7 +119,7 @@ def main():
         base = log_expected(model, x, lc, moy, st, lo, {})
         base_all[:, mo - 1] = base
         xm, lcm = x.mean(0, keepdim=True).expand_as(x), lc.mean(0, keepdim=True).expand_as(lc)
-        for g, (_, covs, cases, emb) in GROUPS.items():
+        for g, (_, covs, cases, emb) in groups.items():
             x2, lc2 = x, lc
             if covs:
                 x2 = x.clone(); ix = [feats.index(c) for c in covs]; x2[..., ix] = xm[..., ix]
@@ -120,12 +132,12 @@ def main():
             x2 = x.clone(); fi = feats.index(v); x2[..., fi] = xm[..., fi]
             effv[v][:, mo - 1] = base - log_expected(model, x2, lc, moy, st, lo, {})
         allx = xm.clone()                        # every group typical (any_missing and ONI kept as they are)
-        keep = [feats.index(c) for c in ["any_missing", "ONI_lag1"] if c in feats]
+        keep = [feats.index(c) for c in ["any_missing", "ONI_lag1", "alerta_known"] if c in feats]
         allx[..., keep] = x[..., keep]
         eff["total"][:, mo - 1] = base - log_expected(model, allx, lcm, moy, st, lo, mean_emb)
-        top = sorted(GROUPS, key=lambda g: -np.abs(eff[g][:, mo - 1]).mean())[:3]
+        top = sorted(groups, key=lambda g: -np.abs(eff[g][:, mo - 1]).mean())[:3]
         print(f"  {a.year}-{mo:02d}: largest effects on average: " +
-              ", ".join(f"{GROUPS[g][0]} {np.abs(eff[g][:, mo - 1]).mean():.2f}" for g in top), flush=True)
+              ", ".join(f"{groups[g][0]} {np.abs(eff[g][:, mo - 1]).mean():.2f}" for g in top), flush=True)
 
     # page files, in the page's locality order
     ids = app_ids(ROOT / "app/data/app_data.js")
@@ -134,17 +146,18 @@ def main():
     li_of = {u: i for i, u in enumerate(panel.ids)}
     mun = np.array(ad["locs"]["mun"])
     cdir = ROOT / "app/data/contrib"; cdir.mkdir(parents=True, exist_ok=True)
-    for f in cdir.glob("dl_*.js"):
+    for f in cdir.glob(f"{key}_*.js"):
         f.unlink()
     for m_ in np.unique(mun):
         page_i = [i for i in np.flatnonzero(mun == m_) if ids[i] in li_of]
         if not page_i:
             continue
         pi = np.array([li_of[ids[i]] for i in page_i])
-        o = {"key": f"dl_{m_}", "li": np.repeat(page_i, 12).tolist(), "month": np.tile(np.arange(1, 13), len(page_i)).tolist(),
+        o = {"key": f"{key}_{m_}", "li": np.repeat(page_i, 12).tolist(), "month": np.tile(np.arange(1, 13), len(page_i)).tolist(),
              "v": {g: np.round(eff[g][pi].ravel(), 3).tolist() for g in eff}}
-        (cdir / f"dl_{m_}.js").write_text("window.CONTRIB_IN(" + json.dumps(o, separators=(",", ":")) + ");\n")
-    label = a.label or next(m["label"] for m in ad["models"] if "transformer" in m["label"].lower())
+        (cdir / f"{key}_{m_}.js").write_text("window.CONTRIB_IN(" + json.dumps(o, separators=(",", ":")) + ");\n")
+    label = a.label or next(m["label"] for m in ad["models"]
+                            if "transformer" in m["label"].lower() and ("mining" in m["label"].lower()) == mining)
     # summaries for the Effects tab: per group, the effect as a factor on expected cases across locality-months,
     # for all localities and for each month's top 5% by expected cases (the ones a plan would visit)
     top = base_all >= np.quantile(base_all, 0.95, axis=0, keepdims=True)
@@ -154,7 +167,7 @@ def main():
         return {"q": np.round(q, 4).tolist(), "mean_abs": round(float(np.exp(np.abs(v).mean())), 4),
                 "monthly_mean_abs": [round(float(np.exp(np.abs(d[mask[:, k], k]).mean())), 4) for k in range(12)]}
     allm = np.isfinite(base_all)
-    summary = {sub: {g: summ(eff[g], mask) for g in list(GROUPS) + ["total"]}
+    summary = {sub: {g: summ(eff[g], mask) for g in list(groups) + ["total"]}
                for sub, mask in [("all", allm), ("top5", top & allm)]}
     vsum = {sub: {v: summ(effv[v], mask) for v in effv} for sub, mask in [("all", allm), ("top5", top & allm)]}
     for sub in vsum:                                             # case history, state and locality: from the groups
@@ -162,12 +175,13 @@ def main():
             vsum[sub][v] = summary[sub][v]
     variables = [{"name": v, "label": lab, "group": grp, "how": how, "tested": v in vsum["all"],
                   **({"all": vsum["all"][v], "top5": vsum["top5"][v]} if v in vsum["all"] else {})}
-                 for v, lab, grp, how in VARS]
-    meta = {"label": label, "year": a.year, "dir": "data/contrib", "key": "dl",
-            "groups": [[g, GROUPS[g][0]] for g in GROUPS], "summary": summary, "variables": variables, "window": W,
+                 for v, lab, grp, how in VARS if v in feats or v in ("cases_last", "cases_early", "state", "loc", "moy")]
+    meta = {"label": label, "year": a.year, "dir": "data/contrib", "key": key,
+            "groups": [[g, groups[g][0]] for g in groups], "summary": summary, "variables": variables, "window": W,
             "n": {"all": int(allm.sum()), "top5": int((top & allm).sum())}}
-    (ROOT / "app/data/explain_dl.js").write_text("window.EXPLAIN_DL = " + json.dumps(meta) + ";\n")
-    print(f"Wrote {len(list(cdir.glob('dl_*.js')))} municipality files and app/data/explain_dl.js for '{label}'")
+    sfx = "_mining" if mining else ""
+    (ROOT / f"app/data/explain_dl{sfx}.js").write_text(f"window.EXPLAIN_DL{sfx.upper()} = " + json.dumps(meta) + ";\n")
+    print(f"Wrote {len(list(cdir.glob(f'{key}_*.js')))} municipality files and app/data/explain_dl{sfx}.js for '{label}'")
 
 
 if __name__ == "__main__":

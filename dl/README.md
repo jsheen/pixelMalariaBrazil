@@ -13,6 +13,7 @@ page.
 | `explain_holdout.py` | Which inputs drive each prediction (each group set to a typical value in turn), for the page |
 | `compare.py`, `bootstrap_compare.py` | INLA vs transformer vs last month's cases on the same locality-months, and bootstrap intervals |
 | `nowcast_draws.py` | How much the nowcast's uncertainty moves each model's plan |
+| `compare_mining.py` | Mining ablation: each model with vs without the mining inputs, hindsight or `--realtime` |
 | `run_dl.sh` | FASRC GPU job: `cd ~/pixelMalariaBrazil && sbatch dl/run_dl.sh` (`MINING=1` for the mining inputs) |
 | `environment.yml` | `conda env create -f dl/environment.yml` (env `malaria-dl`) |
 

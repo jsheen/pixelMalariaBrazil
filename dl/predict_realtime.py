@@ -8,6 +8,10 @@ app/prepare_realtime_data.R builds (see the note there): last 12 months' cases a
 as they stand ("rep") or with the nowcast ("nc"), and year-yr covariates from the maps and alerts out by then.
 Each target month is predicted three ways: final inputs (as in the hold-out), rep and nc.
 
+A run with the mining inputs (dl/prepare.py --mining) also gets its Alerta illegal-mining inputs as known on the 10th
+(--mining-inputs, from pipeline/mining_features.py), for every token t-24 .. t; the garimpo map is the previous
+year's, as in the hold-out, and is kept. Its page file is app/data/realtime_dl_mining.js (window.REALTIME_DL_MINING).
+
 Writes
   app/data/realtime_dl.js                       for the page: per locality-month, the change in log(mu) from
                                                 the final-input prediction (dnc, draw) and p0 under each (no counts)
@@ -71,7 +75,7 @@ class Month:
     """One target month t for every locality: final inputs (x, lc) and real-time covariates (xr); cases_tokens(v)
     puts counts v (aligned with self.case_rows) into the last 12 months' case tokens."""
 
-    def __init__(self, panel, ti, t, window):
+    def __init__(self, panel, ti, t, window, mr=None):
         dev = panel.device
         t0 = int(panel.year[0]) * 12 + int(panel.month[0])
         loc = torch.arange(panel.n_loc, device=dev)
@@ -88,6 +92,14 @@ class Month:
                 sc = scale[f]
                 z = np.log1p(np.clip(v[ok], 0, None)) if sc["log1p"] else v[ok]
                 self.xr[L[ok], P[ok], feats.index(f)] = torch.from_numpy(((z - sc["mean"]) / sc["sd"]).astype(np.float32)).to(dev)
+        if mr is not None:                                       # Alerta mining as known by then, tokens t-24 .. t
+            ms = mr[(mr.t == t) & (mr.u >= t - window)]
+            Lm = torch.from_numpy(ms.li.to_numpy().copy()).to(dev)
+            Pm = torch.from_numpy((ms.u - t + window).to_numpy().copy()).to(dev)
+            for f in [c for c in ms.columns if c.startswith("mine_alerta_")]:
+                sc = scale[f]
+                v = ms[f].to_numpy(dtype=float)
+                self.xr[Lm, Pm, feats.index(f)] = torch.from_numpy(((v - sc["mean"]) / sc["sd"]).astype(np.float32)).to(dev)
         ok = ~np.isnan(sub.cases_rep.to_numpy(dtype=float))
         self.case_rows = sub[ok]
         self._L, self._P = L[torch.from_numpy(ok).to(dev)], P[torch.from_numpy(ok).to(dev)]
@@ -116,17 +128,26 @@ def main():
     ap.add_argument("--panel", default=None, help="default: the panel the run was trained on")
     ap.add_argument("--inputs", required=True)
     ap.add_argument("--label", default=None, help="the run's label on the page (default: the app's transformer run)")
+    ap.add_argument("--mining-inputs", default="~/pixelMalariaBrazil_secrets/realtime/mining_realtime_2024.csv.gz",
+                    help="Alerta mining inputs as known on the 10th (used only if the run has the mining inputs)")
     ap.add_argument("--device", default="auto")
     a = ap.parse_args()
 
     run = Path(a.run)
     model, panel, args = load_run(run, a.panel, a.device)
     ti, yr = read_inputs(a.inputs, panel)
+    mining = "mine_alerta_w10" in panel.meta["features"]
+    mr = None
+    if mining:
+        mr = pd.read_csv(Path(a.mining_inputs).expanduser(), dtype={"unique_id": str})
+        li_of = {u: i for i, u in enumerate(panel.ids)}
+        mr = mr[mr.unique_id.isin(li_of)].copy(); mr["li"] = mr.unique_id.map(li_of)
+        print(f"Mining run: Alerta mining inputs as known on the 10th from {a.mining_inputs} ({len(mr):,} rows)")
     print(f"{panel.n_loc} localities in the panel; inputs for {ti.unique_id.nunique()} localities, "
           f"{ti.t.nunique()} target months of {yr}, {len(ti):,} rows; device {panel.device}")
     rows = []
     for t in sorted(ti.t.unique()):
-        m = Month(panel, ti, t, args["window"])
+        m = Month(panel, ti, t, args["window"], mr)
         out = {}
         for name, xx, lc in [("final", m.x, m.lc), ("rep", m.xr, m.cases_tokens(m.case_rows.cases_rep)),
                              ("nc", m.xr, m.cases_tokens(m.case_rows.cases_nc))]:
@@ -164,15 +185,15 @@ def main():
     if label is None:
         s = (ROOT / "app/data/app_data.js").read_text()
         labs = [m["label"] for m in json.loads(s[s.index("{"): s.rindex("}") + 1])["models"]]
-        label = next((l for l in labs if "transformer" in l.lower()), None)
+        label = next((l for l in labs if "transformer" in l.lower() and ("mining" in l.lower()) == mining), None)
         if label is None:
             raise SystemExit("No transformer run on the page: pass --label")
     res = {"label": label, "year": yr, "created": pd.Timestamp.now().strftime("%Y-%m-%d %H:%M"),
            "dnc": arr(pr.eta_nc.to_numpy() - pr.eta_final.to_numpy(), 4),
            "draw": arr(pr.eta_rep.to_numpy() - pr.eta_final.to_numpy(), 4),
            "p0nc": arr(pr.p0_nc.to_numpy(), 4), "p0raw": arr(pr.p0_rep.to_numpy(), 4)}
-    fo = ROOT / "app/data/realtime_dl.js"
-    fo.write_text("window.REALTIME_DL = " + json.dumps(res, separators=(",", ":")) + ";\n")
+    fo = ROOT / f"app/data/realtime_dl{'_mining' if mining else ''}.js"
+    fo.write_text(f"window.REALTIME_DL{'_MINING' if mining else ''} = " + json.dumps(res, separators=(",", ":")) + ";\n")
     print(f"Wrote {fo} ({fo.stat().st_size / 1e6:.1f} MB) for '{label}', {keep.sum():,} locality-months")
 
 

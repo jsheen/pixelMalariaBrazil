@@ -12,13 +12,14 @@ the 10 km pair; the transformer all four scales of each.
   mine_map_w*      garimpo area (artisanal mining, legal or illegal) in MapBiomas Collection 11 for the year before
                    (the year Y-1 map is treated as available from January of year Y), from pull_mining_cells.py
   mine_alerta_w*   area of MapBiomas Alerta clearings classified as illegal mining, detected in the 12 months before
-                   the month (t-12 .. t-1), from the polygons of pull_alerta_mining.py (saved as
-                   alerta_mining_polygons.gpkg). Hold-out / training: by detection month, like the deforestation
+                   the month (t-12 .. t-1), from the polygons of pull_alerta_mining_polygons.py
+                   (alerta_mining_polygons.gpkg). Hold-out / training: by detection month, like the deforestation
                    inputs. Real time (mining_realtime_<year>): for a plan on the 10th of month t, only clearings
-                   published by then, for each of the 24 months the transformer reads (u = t-24 .. t-1).
+                   published by then, for each of the 25 months the transformer reads (u = t-24 .. t;
+                   u = t is also INLA's input for month t).
   alerta_known     1 from 2020 on, the first year whose 12-month window lies wholly within Alerta (which starts in
-                   January 2019); before, mine_alerta_w* is 0 (INLA's year effects absorb the difference; the
-                   transformer gets its missing-data flag for those months)
+                   January 2019); before, mine_alerta_w* is 0 (INLA's year effects absorb the difference;
+                   the transformer has alerta_known)
 
 Alerta polygons are split into 100 m cells, so each part of a large clearing is weighted by its own distance.
 """
@@ -135,12 +136,12 @@ def main():
     print(f"Wrote {f_out}: {len(F):,} locality-months; share with any illegal-mining clearing weight (10 km) by year: " +
           ", ".join(f"{y}: {(F[F.year == y].mine_alerta_w10 > 0).mean():.1%}" for y in range(ALERTA_FIRST, y1 + 1)))
 
-    # --- real time: as known on the 10th of each plan month t, for u = t-24 .. t-1 -----------------------------
+    # --- real time: as known on the 10th of each plan month t, for u = t-24 .. t -------------------------------
     yr = a.realtime_year; out = []
     for mo in range(1, 13):
         t = yr * 12 + mo - 1
         known = by_det(g.km.values[pidx] <= t)
-        for u in range(t - 24, t):
+        for u in range(t - 24, t + 1):
             d = {"unique_id": ids, "t": t, "u": u}
             for s in SCALES:
                 d[f"mine_alerta_w{s}"] = np.round(np.log1p(roll12(known[s], np.array([u - m_lo]))[:, 0]) if u >= ALERTA_FIRST * 12 else 0.0, 4)
@@ -148,7 +149,7 @@ def main():
     R = pd.concat(out, ignore_index=True)
     r_out = out_dir / f"mining_realtime_{yr}.csv.gz"
     R.to_csv(r_out, index=False, float_format="%.4g")
-    last = R[R.u == R.t - 1]
+    last = R[R.u == R.t]
     hind = F[F.year == yr]
     print(f"Wrote {r_out}: as known on each plan date, the 12-month illegal-mining input (10 km) averages "
           f"{np.expm1(last.mine_alerta_w10).mean():.2f} ha against {np.expm1(hind.mine_alerta_w10).mean():.2f} ha in the hold-out inputs")

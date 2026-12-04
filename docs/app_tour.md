@@ -1,9 +1,11 @@
 # Tour of the targeting page
 
 Screenshots of the **public version**, live at <https://justin-sheen.net/pixelMalariaBrazil/>. It shows each
-model's predictions for every locality and month of the 2024 hold-out year (both models fitted to 2004–2023), with
+model's predictions for every locality and month of the 2024 hold-out year (both models fitted to 2004–2023, with
+the mining inputs of [mining_ablation.md](mining_ablation.md)), with
 no case counts, localities as random codes and map points displaced at random ([Privacy](#privacy)). The full page,
 with observed counts and true locations, runs only on the project's own machine (`app/index.html` with `app/data/`).
+It also has a "Mining in the models" switch, to compare against both models without the mining inputs.
 
 ## Targeting tab
 

@@ -15,7 +15,9 @@ resample, so the differences between rules are paired. Each month the visit budg
 resampled localities, as in compare.py. Rule scores are held fixed (the 50/50 blends use ranks from the
 full data). Tie-breaking is one fixed random order, so point estimates can differ from compare.py in the
 last digit where many localities tie (mostly "Cases last month" at large budgets).
-Writes only summary numbers (no locality counts).
+Writes only summary numbers (no locality counts), to results/dl/bootstrap_[realtime_]<year>.csv, or
+..._<year>_mining.csv when --inla is the run with mining (.../caselags/mining/holdout_<year>; pass the matching
+transformer run and real-time files).
 """
 import argparse
 import sys
@@ -201,7 +203,8 @@ def main():
         for t in res[res.metric == m].itertuples():
             print(f"  {lab:28s} {t.rule:32s} {t.estimate:.4f} [{t.lo95:.4f}, {t.hi95:.4f}]")
     yr = int(d.year.iloc[0])
-    out = Path(a.out or ROOT / "results/dl" / f"bootstrap_{'realtime_' if a.realtime else ''}{yr}.csv")
+    sfx = "_mining" if Path(a.inla).parent.name == "mining" else ""
+    out = Path(a.out or ROOT / "results/dl" / f"bootstrap_{'realtime_' if a.realtime else ''}{yr}{sfx}.csv")
     res.to_csv(out, index=False)
     print(f"\nWrote {out}")
 

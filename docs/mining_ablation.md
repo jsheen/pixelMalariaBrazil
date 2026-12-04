@@ -93,7 +93,7 @@ location and an area.
 - **Alerta, month t:** points detected in t − 12 to t − 1, from 2020 (0 before: Alerta starts in January 2019, so
   2020 is the first full 12-month window).
 - **Real-time Alerta, plan on the 10th of month t:** also only points whose first plan month is t or earlier, for
-  each of the 24 months the transformer reads.
+  each of the 25 months the transformer reads (t − 24 to t).
 - Outputs: `twokm/mining_features.csv.gz` (4.0 million locality-months) and `mining_realtime_2024.csv.gz`.
 
 ## The new variables
@@ -133,7 +133,8 @@ In real time the 12-month Alerta input averages 84% of its hold-out value (1.20 
   the hold-out and the real-time plans; also for localities near mining and for Pará and Roraima.
 - **Effects:** INLA's two rate ratios, and the transformer's mining inputs on the Effects tab (which distances
   matter).
-- **On the page:** a "Mining in the models" toggle switching both models between the runs without and with mining.
+- **On the page:** a "Mining in the models" switch shows either pair: without mining (mining clearings shown on the
+  map only) or with mining. The public page shows only the pair with mining, and no mining clearings.
 
 A null result would mean case history already captures the mining signal at a one-month horizon.
 
@@ -154,11 +155,60 @@ O=$HOME/pixelMalariaBrazil/results/locality_models_2km_train2023
 sbatch --mem=96G -c 32 -t 0-12:00:00 --export=ALL,MINING=1,CASE_LAGS=1,TRAIN_END_YEAR=2023,START_FROM=All,TOLERANCE=0.005,DATA_DIR=$HOME/pixelMalariaBrazil_secrets/twokm,OUT_DIR=$O run_locality.sh All
 #   then predict_holdout.R with TEST_YEAR=2024, OUT_DIR=$O/caselags/mining
 MINING=1 sbatch dl/run_dl.sh
+
+# locally: pull, rebuild the page (both pairs), compare
+app/pull_from_cluster.sh
+python dl/compare_mining.py && python dl/compare_mining.py --realtime
 ```
 
 ## Results
 
-To be filled in when the runs are back.
+2024 hold-out; 190 municipalities resampled 2,000 times (`dl/compare_mining.py`, `results/dl/mining_ablation_2024.csv`
+and `..._realtime_2024.csv`). **Differences are with minus without mining, in percentage points of the year's
+cases reached, with 95% intervals.**
+
+**Overall, mining adds little.** Visiting the top 5% each month:
+
+| | Without mining | With mining | Difference |
+|---|---|---|---|
+| INLA, hindsight | 73.5% | 73.6% | +0.1 [−0.1, +0.4] |
+| Transformer, hindsight | 74.7% | 75.0% | +0.3 [−0.1, +0.7] |
+| INLA, planned on the 10th | 70.9% | 71.0% | +0.1 [−0.1, +0.3] |
+| Transformer, planned on the 10th | 72.2% | 72.6% | +0.3 [−0.1, +0.7] |
+
+At 1% and 10% the differences are similar (−0.1 to +0.3 points), and no interval excludes zero.
+
+**Near mining, it helps, mostly through the transformer.** For the cases in the 6,777 localities with at least 1 ha
+of distance-weighted mining nearby in 2024 (64,000 of the 110,000 cases; the plan stays national):
+
+| Visit top | INLA, hindsight | Transformer, hindsight | INLA, on the 10th | Transformer, on the 10th |
+|---|---|---|---|---|
+| 1% | +0.8 [+0.2, +1.5] | **+2.5 [+0.6, +4.4]** | +0.8 [−0.0, +1.3] | **+2.4 [+0.4, +4.1]** |
+| 5% | +0.7 [+0.3, +1.2] | **+2.3 [+1.3, +3.2]** | +0.5 [+0.1, +1.0] | **+2.2 [+1.3, +2.9]** |
+| 10% | +0.6 [+0.2, +1.0] | **+1.0 [+0.4, +1.6]** | +0.4 [+0.1, +0.8] | **+1.2 [+0.4, +2.1]** |
+
+By state the intervals are wide: in Roraima the transformer gains about 2 points (hindsight 1.1–3.1, about 0.9 of
+resamples above zero); in Pará neither model changes (−0.2 to +0.7).
+
+**Fit.** Mining improves the transformer's likelihood (log score per locality-month 0.4034 → 0.4006, difference
+−0.0028 [−0.0055, −0.0004]) and its calibration: predicted 2024 cases rise from 83% to 100% of those observed
+(91,132 → 110,042, against 109,844). INLA's likelihood barely changes (−0.0004 [−0.0010, −0.0000]) and it still
+predicts about half the observed total.
+
+**What the models learned.**
+- INLA, per SD: new illegal-mining clearings 1.030 (1.027–1.032), more cases; established garimpo 0.948 (0.924–0.974),
+  slightly fewer once case history and the locality effect are in the model (places with long-standing garimpo
+  already have high case history and locality effects, so this term picks up what's left over).
+- The transformer leans on mining more: among each month's top 5%, setting the mining inputs to a typical locality's
+  changes the prediction by a typical ×1.23 (5–95%: ÷1.14 to ×1.96), against ×1.05 for deforestation and forest
+  cover. Most of it is new illegal-mining clearings at the 10 km scale (×1.53).
+
+**In real time** the Alerta mining input for the target month is about 74% of its hold-out value on average (1.06 vs
+1.43 ha), yet the gains near mining hold up, so the publication lag costs little here.
+
+So case history already carries most of the mining signal at a one-month horizon, but mining sharpens the targeting
+where mining is, and it fixes the transformer's underprediction. The page's "Mining in the models" switch shows both
+pairs; the public page shows the pair with mining.
 
 ## Limitations
 
