@@ -74,6 +74,7 @@
   button.action { width: 100%; margin-top: 10px; padding: 7px; border-radius: 6px; border: 1px solid var(--text-primary);
                   background: var(--text-primary); color: #fff; font: inherit; cursor: pointer; }
   #empty { padding: 40px; }
+  .public .obsc, .public #obsCharts, .public #mnWrap, .public #histNote, .public #calibNote, .public #thHist { display: none !important; }
   .tabs { display: flex; gap: 2px; background: var(--surface-2); border-radius: 8px; padding: 3px; margin: 12px 0 4px; }
   .tabs button { flex: 1 1 auto; min-width: 0; white-space: nowrap; border: 0; background: none; padding: 6px 5px; border-radius: 6px; font: inherit; font-size: 13px; font-weight: 600;
                  color: var(--text-secondary); cursor: pointer; }
@@ -170,6 +171,7 @@
     <h2 id="sumTitle" style="margin-top:10px">Plan</h2>
     <div class="tiles" id="tiles"></div>
     <div class="note fold" title="Click to expand" id="histNote" style="margin:0 0 10px"></div>
+    <div id="obsCharts">
     <h2 id="chartTitle">Observed cases reached, by month</h2>
     <div class="note warn" id="insampleNote" style="display:none;margin:0 0 6px">In-sample: the model was fitted on this year, so the observed-case shares are optimistic. Use them to compare months, not as a forecast test.</div>
     <div class="chartlegend"><span><i class="modelSw" style="background:var(--series-1)"></i><span class="modelLab">Model plan</span></span>
@@ -183,14 +185,15 @@
       <span><i style="background:#191919"></i>Best possible</span></div>
     <svg id="waste" width="398" height="170" role="img" aria-label="Share of visits to localities with no observed cases, by month and strategy"></svg>
     <div class="sub" id="wasteNote" style="margin:2px 0 10px"></div>
+    </div>
     <div id="mnWrap"><h2 id="mnTitle">Mining alerts by month</h2>
     <table id="mnTbl"><thead><tr><th>Month detected</th><th class="n">Garimpo (solid)</th><th class="n">Legal (dashed)</th></tr></thead><tbody id="mnBody"></tbody></table>
     <div class="sub" id="mnNote" style="margin:4px 0 12px"></div></div>
     <h2 id="stTitle">Targeted by state</h2>
-    <table id="stateTbl"><thead><tr><th>State</th><th class="n">Localities</th><th class="n">Targeted</th><th class="n">% of state</th><th></th><th class="n" title="Observed cases in targeted localities, share of the state's cases this month">Obs. cases reached</th><th class="n" id="thHist"></th></tr></thead><tbody id="stBody"></tbody></table>
+    <table id="stateTbl"><thead><tr><th>State</th><th class="n">Localities</th><th class="n">Targeted</th><th class="n">% of state</th><th></th><th class="n obsc" title="Observed cases in targeted localities, share of the state's cases this month">Obs. cases reached</th><th class="n" id="thHist"></th></tr></thead><tbody id="stBody"></tbody></table>
     <h2 id="tblTitle">Targeted localities</h2>
     <div id="tablewrap"><table><thead><tr>
-      <th>#</th><th>Locality</th><th>State</th><th class="n" title="Expected cases">Exp.</th><th class="n" id="thP">P(≥k)</th><th class="n" title="Observed cases (hold-out)">Obs.</th>
+      <th>#</th><th>Locality</th><th>State</th><th class="n" title="Expected cases">Exp.</th><th class="n" id="thP">P(≥k)</th><th class="n obsc" title="Observed cases (hold-out)">Obs.</th>
     </tr></thead><tbody id="tbody"></tbody></table></div>
   </div>
 <div id="delays">
@@ -245,6 +248,13 @@
     <div class="note fold" title="Click to expand" id="ncMethod" style="max-width:900px;margin-bottom:10px"></div>
     <table id="ncTable"><thead></thead><tbody></tbody></table>
   </div>
+  <div id="areaWrap" style="display:none">
+    <h2 style="margin-top:22px">Area to search: the 2 km circle vs the whole municipality</h2>
+    <div class="lede" id="areaLede"></div>
+    <div class="tiles" id="areaTiles" style="max-width:900px"></div>
+    <svg id="areaPlot" role="img" aria-label="Distribution over localities of the 2 km circle's area as a share of the municipality's area"></svg>
+    <table id="areaTable" style="max-width:900px"><thead></thead><tbody></tbody></table>
+  </div>
 </div>
 <div id="effects" style="display:none">
   <h1>Effect estimates</h1>
@@ -256,6 +266,9 @@
   <svg id="fxPlot" role="img" aria-label="Forest plot of incidence rate ratios by model"></svg>
   <h2>Table</h2>
   <table id="fxTable"><thead></thead><tbody></tbody></table>
+  <div id="fxVarWrap" style="display:none"><h2>Every input the transformer reads</h2>
+  <div class="sub" id="fxVarNote" style="margin-bottom:6px;max-width:900px"></div>
+  <table id="fxVarTable"><thead></thead><tbody></tbody></table></div>
 </div>
 </div>
 <div id="tip"></div>
@@ -271,7 +284,12 @@
 <script src="data/mining.js"></script>
 <script src="data/history.js"></script>
 <script src="data/compare.js"></script>
+<script src="data/areas.js"></script>
+<script src="data/public.js"></script>
 <script>
+// Public build (app/build_public.py): no case counts, so the observed-case scores, mining alerts and case history are off.
+const PUB = !!window.PUBLIC_BUILD;
+if (PUB) document.documentElement.classList.add("public");
 "use strict";
 const D = window.APP_DATA;
 if (!D) { document.body.innerHTML = '<div id="empty"><h1>No data</h1><p>Run <code>Rscript app/prepare_app_data.R "Label=path/to/holdout_YYYY"</code> to build app/data/app_data.js.</p></div>'; throw new Error("no data"); }
@@ -583,8 +601,12 @@ function render() {
         obs: yr.obs, all: yr.obsAll, base: yr.base, orac: yr.orac, raw: yr.raw, when: skip(0) ? "February–December" : "over the year" }
     : { visits: P.chosen[mi].length, of: `visits: ${pct(P.chosen[mi].length / allM.length)} of ${allM.length.toLocaleString()} localities`,
         obs: obsM, all: obsAll, base: obsB, orac: obsO, raw: P.chosenRaw ? sum(P.chosenRaw[mi], y.cases) : null, when: windowed() ? "in this window" : "this month" };
+  const AR = searchArea(isYr ? null : mi);
   $("tiles").innerHTML =
     tile(V.visits.toLocaleString(), V.of, "wide") +
+    (AR ? tile(`${(100 * AR.share).toFixed(AR.share < 0.01 ? 2 : 1)}%`,
+      `of the area of the ${AR.nMun.toLocaleString()} municipalit${AR.nMun === 1 ? "y" : "ies"} visited${isYr ? " (per month, averaged over the year)" : ""}: at most ${Math.round(AR.km2).toLocaleString()} km² of 2 km circles, ` +
+      `vs ${Math.round(AR.munKm2).toLocaleString()} km² if teams searched the whole municipalities (${Math.round(1 / AR.share).toLocaleString()}× more). <a href="#" onclick="document.querySelector('#mainTabs button[data-tab=cmp]').click();setTimeout(()=>$('areaWrap').scrollIntoView(),50);return false">Distribution</a>`, "wide") : "") +
     (hasObs ? `<div class="tile wide"><div class="k" style="margin-bottom:6px">Share of observed cases reached ${V.when} (${V.all.toLocaleString()} cases)</div><div class="cmp3" style="grid-template-columns:repeat(${P.chosenRaw ? 4 : 3},1fr)">` +
               [[modelLab(), V.obs, colModel()], ...(P.chosenRaw ? [[rawLab, V.raw, getVar("--series-1")]] : []),
                [baseLab(), V.base, getVar("--baseline")], ["Best possible", V.orac, "#191919"]]
@@ -593,7 +615,7 @@ function render() {
               `</div><div class="k" style="margin-top:6px">Best possible = visiting where cases turned out to be, with hindsight</div></div>` +
               tile(`${pts(V.obs / V.all - V.base / V.all)}`, `percentage points of cases reached (${pct(V.obs / V.all)} − ${pct(V.base / V.all)}): ${modelLab().toLowerCase()} (${P.chosenRaw ? "navy" : "blue"}) minus ${baseLab().toLowerCase()} (grey) ${V.when}: ${signed(V.obs - V.base)} cases` +
                 (P.chosenRaw ? `<br>of which the nowcast adds <b>${pts(V.obs / V.all - V.raw / V.all)}</b> (model + nowcast vs model without nowcast) and the model ${pts(V.raw / V.all - V.base / V.all)}` : ""), "wide")
-            : tile("–", "no observed cases in this run"));
+            : PUB ? publicScoreTile() : tile("–", "no observed cases in this run"));
   document.querySelectorAll(".modelLab").forEach(el => el.textContent = modelLab());
   document.querySelectorAll(".modelSw").forEach(el => el.style.background = colModel());
   document.querySelectorAll(".rawLeg").forEach(el => el.style.display = rtInputs().live ? "" : "none");
@@ -628,8 +650,8 @@ function render() {
   $("stBody").innerHTML = rowsS.map(([nm, r]) =>
     `<tr data-st="${nm}" class="${nm === S.state ? "sel" : ""}"><td>${nm}</td><td class="n">${r.n.toLocaleString()}</td><td class="n"><b>${r.t}</b></td>` +
     `<td class="n">${pct(r.t / r.n)}</td><td style="width:60px"><span class="bar" style="width:${Math.round(56 * (r.t / r.n) / maxShare)}px"></span></td>` +
-    `<td class="n">${hasObs && r.obs ? pct(r.obsT / r.obs) : "–"}</td>${hCell(r.h, r.n)}</tr>`).join("") +
-    `<tr><td><b>Total</b></td><td class="n">${allM.length.toLocaleString()}</td><td class="n"><b>${P.chosen[mi].length}</b></td><td class="n">${pct(P.chosen[mi].length / allM.length)}</td><td></td><td class="n">${hasObs ? pct(obsM / obsAll) : "–"}</td>${hCell(hTot(rowsS), allM.length)}</tr>`;
+    `<td class="n obsc">${hasObs && r.obs ? pct(r.obsT / r.obs) : "–"}</td>${hCell(r.h, r.n)}</tr>`).join("") +
+    `<tr><td><b>Total</b></td><td class="n">${allM.length.toLocaleString()}</td><td class="n"><b>${P.chosen[mi].length}</b></td><td class="n">${pct(P.chosen[mi].length / allM.length)}</td><td></td><td class="n obsc">${hasObs ? pct(obsM / obsAll) : "–"}</td>${hCell(hTot(rowsS), allM.length)}</tr>`;
   $("thHist").textContent = HIST ? `Any case ${HISTORY.from}–${String(HISTORY.to).slice(2)}` : "";
   $("thHist").title = HIST ? `Share of the state's localities with at least one case in ${HISTORY.from}–${HISTORY.to}` : "";
   $("histNote").innerHTML = HIST ? `<b>${hTot(rowsS).toLocaleString()}</b> of ${allM.length.toLocaleString()} localities (${pct(hTot(rowsS) / allM.length)}) had at least one case in ${HISTORY.from}–${HISTORY.to}.` : "";
@@ -641,14 +663,14 @@ function render() {
   $("tbody").innerHTML = P.chosen[mi].slice(0, 500).map((j, r) => {
     const i = Math.floor(j / 12);
     return `<tr data-i="${i}"><td>${r + 1}</td><td class="name" title="${munName(L_.mun[i])}">${locName(i)}</td><td>${L_.state[i]}</td><td class="n">${fmt(exp[j], 1)}</td>` +
-      `<td class="n">${pct(probAtLeast(rtInputs().mu[j], S.k, m.size, p0At(j)))}</td><td class="n">${y.cases[j] ?? "–"}</td></tr>`;
+      `<td class="n">${pct(probAtLeast(rtInputs().mu[j], S.k, m.size, p0At(j)))}</td><td class="n obsc">${y.cases[j] ?? "–"}</td></tr>`;
   }).join("") + (P.chosen[mi].length > 500 ? `<tr><td colspan="6" class="sub">… first 500 shown; export for the full list</td></tr>` : "");
 
   if (whyI != null) openWhy(whyI);
   const F = RT && S.rt ? RT.entered_share : null;
   $("rtNote").innerHTML = !RT ? "No entry-date data loaded (app/prepare_realtime_data.R): final counts only."
     : !rtInputs().live ? `No real-time inputs for ${S.year}: final counts are used.`
-    : `Plans as if made on the ${S.rt === 1 ? "1st" : S.rt + "th"} of each month, for visits until the ${S.rt - 1}th of the next; scored on the cases notified in that window. Every model input is as known on that day. Last month's cases: only part are entered (on average Amazonas ${pct(F["Amazonas"] ?? 1)}, Pará ${pct(F["Pará"] ?? 1)}, Roraima ${pct(F["Roraima"] ?? 1)}). ` +
+    : `Plans as if made on the ${S.rt === 1 ? "1st" : S.rt + "th"} of each month, for visits until the ${S.rt - 1}th of the next${PUB ? "" : "; scored on the cases notified in that window"}. Every model input is as known on that day. Last month's cases: only part are entered (on average Amazonas ${pct(F["Amazonas"] ?? 1)}, Pará ${pct(F["Pará"] ?? 1)}, Roraima ${pct(F["Roraima"] ?? 1)}). ` +
       `<b>Model + nowcast</b>: the nowcast fills in the missing cases, then the model ranks localities with those counts and its other inputs. <b>Last month's highest</b>: those counts as they stand. The nowcast's entry delays are learnt from ${RT.completeness_from}. ` +
       `The months before last are also as entered by then. Forest area, edge and population: ${RT.year - 1} maps. Deforestation: MapBiomas Alerta alerts published by then. Climate: last month's ERA5-Land, out by about the 8th. ` +
       (rtInputs().kind === "dl" ? `The trained transformer is unchanged: it is run again on these inputs, its last 12 months of case history as entered by then (plus the nowcast) and ${RT.year}'s covariates as known by then.`
@@ -657,6 +679,73 @@ function render() {
   $("method").innerHTML = `Each month the <b>${S.budget}</b> localities with the highest ${S.metric === "expected" ? "expected cases" : `chance of ≥ ${S.k} cases`} are visited. With equal cost per visit this is the optimal plan: no other choice of ${S.budget} localities reaches more ${S.metric === "expected" ? "expected cases" : "expected hotspots"}.`;
 }
 
+// area a plan searches: the 2 km circles of the targeted localities (summed, so overlapping circles count twice:
+// an upper bound) vs the area of the municipalities they are in. Month mi, or the mean over the 12 months.
+function searchArea(mi) {
+  const A = window.AREAS; if (!A) return null;
+  const P = plan(), months = mi == null ? [...Array(12).keys()] : [mi];
+  let km2 = 0, munKm2 = 0, nMun = 0, k = 0;
+  for (const m of months) { const js = P.chosen[m]; if (!js.length) continue;
+    const ms = new Set(js.map(j => L_.mun[Math.floor(j / 12)]));
+    km2 += js.length * A.circle_km2; nMun += ms.size; k++;
+    for (const c of ms) munKm2 += A.mun[c] || 0; }
+  if (!k || !munKm2) return null;
+  return { km2: km2 / k, munKm2: munKm2 / k, nMun: Math.round(nMun / k), share: km2 / munKm2 };
+}
+function drawArea() {
+  const A = window.AREAS; $("areaWrap").style.display = A ? "" : "none"; if (!A) return;
+  const r = [], byState = {};
+  for (let i = 0; i < N; i++) { const a = A.mun[L_.mun[i]]; if (!a) continue; const v = Math.min(1, A.circle_km2 / a);
+    r.push(v); (byState[L_.state[i]] ||= []).push(v); }
+  const q = (a, p) => { const b = a.slice().sort((x, y) => x - y); return b[Math.floor(p * (b.length - 1))]; };
+  const pc = v => v >= 0.1 ? (100 * v).toFixed(0) + "%" : v >= 0.01 ? (100 * v).toFixed(1) + "%" : (100 * v).toFixed(2) + "%";
+  const times = v => `${Math.round(1 / v).toLocaleString()}×`;
+  const med = q(r, 0.5), AR = searchArea(S.month - 1), ARy = searchArea(null);
+  $("areaLede").innerHTML = `A team visiting a targeted locality searches the ${A.buffer_km} km circle around it (π·${A.buffer_km}² = ${A.circle_km2.toFixed(1)} km²),
+    the same buffer the model's covariates are measured in, instead of the whole municipality. The share below is that circle's area divided by the
+    area of the locality's municipality (IBGE boundaries), for each of the ${r.length.toLocaleString()} localities: how much less ground there is to cover.
+    Amazonian municipalities are large (median ${Math.round(q(Object.values(A.mun), 0.5)).toLocaleString()} km²), so the circle is usually a tiny fraction.`;
+  $("areaTiles").innerHTML = `<div class="tile"><div class="k">Median locality</div><div class="v">${pc(med)}</div><div class="k">of its municipality's area: ${times(med)} less to search</div></div>` +
+    `<div class="tile"><div class="k">Middle 80% of localities</div><div class="v">${pc(q(r, 0.1))} – ${pc(q(r, 0.9))}</div><div class="k">${times(q(r, 0.9))} to ${times(q(r, 0.1))} less</div></div>` +
+    (AR ? `<div class="tile"><div class="k">Current plan (Targeting tab: ${S.budget} visits, ${MONTHS[S.month - 1]})</div><div class="v">${pc(AR.share)}</div><div class="k">of the visited municipalities' area, at most${ARy ? `; ${pc(ARy.share)} averaged over the year` : ""}</div></div>` : "");
+  // histogram, log10 bins
+  const lo = -4, hi = 0, step = 0.2, nb = Math.round((hi - lo) / step), cnt = new Array(nb).fill(0);
+  r.forEach(v => { const b = Math.min(nb - 1, Math.max(0, Math.floor((Math.log10(v) - lo) / step))); cnt[b]++; });
+  const svg = $("areaPlot"), W = Math.min(900, Math.max(600, $("compare").clientWidth - 60)), H = 230, m = { l: 56, r: 16, t: 14, b: 42 };
+  const iw = W - m.l - m.r, ih = H - m.t - m.b, ymax = Math.max(...cnt) * 1.1;
+  const x = v => m.l + iw * (v - lo) / (hi - lo), y = c => m.t + ih * (1 - c / ymax), bw = iw / nb;
+  svg.setAttribute("width", W); svg.setAttribute("height", H); svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  let g = "";
+  const ys = ymax > 4000 ? 1000 : ymax > 2000 ? 500 : 250;
+  for (let c = 0; c <= ymax; c += ys) g += `<line x1="${m.l}" x2="${m.l + iw}" y1="${y(c)}" y2="${y(c)}" stroke="#ececea"/><text x="${m.l - 6}" y="${y(c) + 4}" text-anchor="end">${c.toLocaleString()}</text>`;
+  [[-4, "0.01%"], [-3, "0.1%"], [-2, "1%"], [-1, "10%"], [0, "100%"]].forEach(([v, t]) => g += `<text x="${x(v)}" y="${m.t + ih + 16}" text-anchor="middle">${t}</text>`);
+  g += `<text x="${m.l + iw / 2}" y="${H - 4}" text-anchor="middle">2 km circle ÷ municipality area (log scale)</text>`;
+  g += `<text transform="translate(12,${m.t + ih / 2}) rotate(-90)" text-anchor="middle">Localities</text>`;
+  cnt.forEach((c, b) => { if (!c) return; const x0 = x(lo + b * step) + 1, w = bw - 2, h = m.t + ih - y(c), r_ = Math.min(4, w / 2, h);
+    g += `<path d="M${x0},${m.t + ih} v${-(h - r_)} q0,${-r_} ${r_},${-r_} h${w - 2 * r_} q${r_},0 ${r_},${r_} v${h - r_} z" fill="var(--series-1)" data-b="${b}"/>`; });
+  g += `<line x1="${x(Math.log10(med))}" x2="${x(Math.log10(med))}" y1="${m.t}" y2="${m.t + ih}" stroke="#191919" stroke-dasharray="4 3"/>` +
+       `<text x="${x(Math.log10(med)) + 5}" y="${m.t + 10}" fill="#191919">median ${pc(med)}</text>`;
+  g += `<line x1="${m.l}" x2="${m.l + iw}" y1="${m.t + ih}" y2="${m.t + ih}" stroke="#999"/>`;
+  svg.innerHTML = g;
+  svg.querySelectorAll("path[data-b]").forEach(el => { const b = +el.dataset.b, a0 = 10 ** (lo + b * step), a1 = 10 ** (lo + (b + 1) * step);
+    el.addEventListener("mousemove", e => showTip(e, `<b>${cnt[b].toLocaleString()} localities</b><br>circle = ${pc(a0)} – ${pc(a1)} of the municipality<br>(${times(a1)} to ${times(a0)} less area)`));
+    el.addEventListener("mouseleave", hideTip); });
+  // by state
+  const rows = Object.entries(byState).sort((a, b) => q(b[1], 0.5) - q(a[1], 0.5));
+  $("areaTable").querySelector("thead").innerHTML = `<tr><th>State</th><th class="n">Localities</th><th class="n">Median share</th><th class="n">Middle 80%</th><th class="n">Median: times less area</th></tr>`;
+  $("areaTable").querySelector("tbody").innerHTML = rows.map(([st, v]) => `<tr><td>${st}</td><td class="n">${v.length.toLocaleString()}</td><td class="n">${pc(q(v, 0.5))}</td>` +
+    `<td class="n">${pc(q(v, 0.1))} – ${pc(q(v, 0.9))}</td><td class="n">${times(q(v, 0.5))}</td></tr>`).join("") +
+    `<tr><td colspan="5" class="desc">Circles near a municipal border can spill into the next one, and a plan's circles can overlap, so the plan figures are upper bounds.</td></tr>`;
+}
+// public build: how plans did in the hold-out, from the Compare tab's aggregate scores (no locality counts)
+function publicScoreTile() {
+  const C = window.COMPARE, M = C && C.modes && (rtInputs().live ? C.modes.realtime : C.modes.hindsight);
+  const rule = /transformer/i.test(model().label) ? (rtInputs().live ? "Transformer + nowcast" : "Transformer") : (rtInputs().live ? "INLA + nowcast" : "INLA (case lags)");
+  const sh = M && M.share[rule];
+  const pctB = S.budget / N, k = sh ? sh.budget.reduce((b, v, i) => Math.abs(Math.log(v / pctB)) < Math.abs(Math.log(sh.budget[b] / pctB)) ? i : b, 0) : -1;
+  return `<div class="tile wide"><div class="k">${sh ? `In the ${C.year} hold-out (all states), plans visiting ${+(100 * sh.budget[k]).toFixed(1)}% of localities each month reached <b>${pct(sh.est[k])}</b> of the year's cases (95% CI ${pct(sh.lo[k])}–${pct(sh.hi[k])}). ` : ""}` +
+    `Observed case counts aren't published in this version of the page, so plans aren't scored here: the <a href="#tab=compare" onclick="document.querySelector('#mainTabs button[data-tab=cmp]').click();return false">Compare tab</a> has each model's scores.</div></div>`;
+}
 function drawChart(P, y, sum, hasObs) {
   const svg = $("chart"), W = 398, H = 186, ml = 34, mb = 36, mt = 8, iw = W - ml - 4, ih = H - mt - mb;
   if (!hasObs) { svg.innerHTML = `<text x="8" y="20" font-size="12" fill="#666">No observed cases in this run.</text>`; return; }
@@ -748,11 +837,11 @@ function getVar(v) { return getComputedStyle(document.documentElement).getProper
 // ---------- export ----------
 $("export").addEventListener("click", () => {
   const { exp } = arrays(), P = plan(), y = yearData(), m = model();
-  const lines = ["model,year,month,rank,locality_code,municipality,municipality_ibge,state,lat_jittered,lon_jittered,expected_cases,p_at_least_k,k,observed_cases,cases_last_month"];
+  const lines = ["model,year,month,rank,locality_code,municipality,municipality_ibge,state,lat_jittered,lon_jittered,expected_cases,p_at_least_k,k" + (PUB ? "" : ",observed_cases,cases_last_month")];
   P.chosen.forEach((js, mi) => js.forEach((j, r) => {
     const i = Math.floor(j / 12);
     lines.push([m.label, S.year, mi + 1, r + 1, L_.id[i], `"${String(munName(L_.mun[i])).replace(/"/g, '""')}"`, L_.mun[i], L_.state[i],
-      L_.lat[i], L_.lon[i], exp[j].toFixed(3), probAtLeast(rtInputs().mu[j], S.k, m.size, p0At(j)).toFixed(4), S.k, y.cases[j] ?? "", isNaN(rtInputs().lag[j]) ? "" : rtInputs().lag[j].toFixed(2)].join(","));
+      L_.lat[i], L_.lon[i], exp[j].toFixed(3), probAtLeast(rtInputs().mu[j], S.k, m.size, p0At(j)).toFixed(4), S.k, ...(PUB ? [] : [y.cases[j] ?? "", isNaN(rtInputs().lag[j]) ? "" : rtInputs().lag[j].toFixed(2)])].join(","));
   }));
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
@@ -822,6 +911,7 @@ const CT = {   // label, group, how to show the value it multiplies
   "c_log_cases_lag1": ["Cases last month", "Case history", x => `${Math.round(Math.expm1(x))} cases`],
   "c_log_cases_m12": ["Mean cases, past 12 months", "Case history", x => `${Math.expm1(x).toFixed(1)} per month`],
   "c_zero_lag1": ["No cases last month", "Case history", x => x > 0.5 ? "yes" : "no"],
+  "c_case_history": ["Case history (last month and past 12 months)", "Case history", () => "counts not shown in this version"],
   "c_locality": ["Locality effect", "Locality", () => "persistent local risk, from the fit"],
   "c_z_primary_prop_lag1": ["Primary deforestation, last month", "Landscape", z => sd(z)],
   "c_z_secondary_prop_lag1": ["Secondary deforestation, last month", "Landscape", z => sd(z)],
@@ -971,6 +1061,7 @@ function drawEffects() {
   $("fxMode").innerHTML = `<button data-m="inla">INLA</button><button data-m="dl">Transformer</button>`;
   $("fxMode").querySelectorAll("button").forEach(b => { b.classList.toggle("on", b.dataset.m === fxMode);
     b.onclick = () => { fxMode = b.dataset.m; drawEffects(); }; });
+  $("fxVarWrap").style.display = fxMode === "dl" && XD && XD.variables ? "" : "none";
   if (fxMode === "dl" && XD) return drawEffectsDL(XD);
   $("fxLede").innerHTML = FX_INLA_LEDE;
   const ms = D.models.filter(m => m.irr);
@@ -1050,6 +1141,19 @@ function drawEffectsDL(XD) {
     `<tr><td>${r.lab}</td><td class="n">×${S_.all[r.g].mean_abs.toFixed(2)}</td><td class="n">${qtxt(S_.all[r.g].q)}</td>` +
     `<td class="n">×${S_.top5[r.g].mean_abs.toFixed(2)}</td><td class="n">${qtxt(S_.top5[r.g].q)}</td></tr>`).join("") +
     `<tr><td colspan="5" class="desc">Typical size = e^(mean |log factor|): how far the input moves predictions, up or down.</td></tr>`;
+  if (!XD.variables) return;
+  // every input on its own (covariates set to typical one at a time; case history, state and locality as above)
+  $("fxVarNote").innerHTML = `Each input the model reads for each of the ${XD.window} months before the target month, tested on its own the same way
+    (set to a typical locality's, everything else unchanged). Inputs in the same group overlap, e.g. forest area and protected area, so one alone can
+    move the prediction less than its group does. Sorted within each group by the typical size of the effect among the top 5%.`;
+  const V = XD.variables, grpOrder = [...new Set(V.map(v => v.group))];
+  const ord = V.slice().sort((a, b) => grpOrder.indexOf(a.group) - grpOrder.indexOf(b.group) ||
+    (b.tested ? b.top5.mean_abs : 0) - (a.tested ? a.top5.mean_abs : 0));
+  $("fxVarTable").querySelector("thead").innerHTML = `<tr><th>Input</th><th>Group</th><th>How it enters</th><th class="n">Typical size, all</th>` +
+    `<th class="n">Median (5–95%), all</th><th class="n">Typical size, top 5%</th><th class="n">Median (5–95%), top 5%</th></tr>`;
+  $("fxVarTable").querySelector("tbody").innerHTML = ord.map(v => `<tr><td>${v.label}</td><td class="desc">${v.group}</td><td class="desc">${v.how}</td>` +
+    (v.tested ? `<td class="n">×${v.all.mean_abs.toFixed(2)}</td><td class="n">${qtxt(v.all.q)}</td><td class="n">×${v.top5.mean_abs.toFixed(2)}</td><td class="n">${qtxt(v.top5.q)}</td>`
+      : `<td class="n">–</td><td class="n desc">not tested</td><td class="n">–</td><td class="n desc">not tested</td>`) + `</tr>`).join("");
 }
 // ---- Model comparison tab (bootstrap over municipalities; nowcast draws) ---------------------------
 // display names; the first three comparisons of each mode are drawn, coloured by role (fixed order)
@@ -1150,6 +1254,7 @@ function drawCompare() {
   // nowcast draws
   const NC = C.nowcast;
   $("ncWrap").style.display = NC ? "" : "none";
+  drawArea();
   if (!NC) return;
   const nm = Object.keys(NC.models), f1 = v => (100 * v).toFixed(1);
   $("ncLede").innerHTML = `The real-time plans use one nowcast: a best guess of last month's cases still missing on the 10th.

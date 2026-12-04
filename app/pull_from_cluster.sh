@@ -27,6 +27,7 @@ Rscript "$here/app/prepare_app_data.R" \
   "INLA case lags (fit to 2023)=$here/$inla/holdout_2024" \
   "Transformer (fit to 2023)=$here/$dl/holdout_2024"
 Rscript "$here/app/prepare_realtime_data.R"
+Rscript "$here/app/prepare_area_data.R"
 conda run -n malaria-dl python "$here/dl/predict_realtime.py" --run "$here/$dl" \
   --inputs "$HOME/pixelMalariaBrazil_secrets/realtime/transformer_inputs_2024.csv.gz"
 conda run -n malaria-dl python "$here/dl/explain_holdout.py" --run "$here/$dl"

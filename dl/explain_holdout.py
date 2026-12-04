@@ -42,6 +42,29 @@ GROUPS = {
 }
 
 
+# every input the model reads, for the Effects tab's table: (name, label, group, how it enters)
+VARS = [
+    ("cases_last", "Cases, last month", "Case history", "log(1 + cases), month before the target"),
+    ("cases_early", "Cases, the 23 months before that", "Case history", "log(1 + cases), one token per month"),
+    ("primary_prop_lag1", "Primary forest deforestation, last month", "Deforestation and forest cover", "share of the 2 km buffer, standardized"),
+    ("secondary_prop_lag1", "Secondary forest deforestation, last month", "Deforestation and forest cover", "share of the buffer, standardized"),
+    ("deforestation_change_12mo_period_primary", "12-month change in primary deforestation", "Deforestation and forest cover", "standardized"),
+    ("forest_area_prop", "Forest area", "Deforestation and forest cover", "share of the buffer, standardized"),
+    ("edge_change_lag1", "Forest edge change, last month", "Deforestation and forest cover", "standardized"),
+    ("population", "Population", "Population", "log(1 + people), standardized"),
+    ("protected_prop", "Protected area", "Roads and protected areas", "share of the buffer, standardized"),
+    ("unpaved_km", "Unpaved roads", "Roads and protected areas", "log(1 + km), standardized"),
+    ("paved_km", "Paved roads", "Roads and protected areas", "log(1 + km), standardized"),
+    ("temp_c_monthly_max_lag1", "Temperature, monthly maximum", "Temperature", "°C, standardized (ERA5-Land)"),
+    ("precip_mm_monthly_total_lag1", "Rainfall, monthly total", "Rainfall", "mm, standardized (ERA5-Land)"),
+    ("any_missing", "Missing-data flag", "Data quality", "1 if any covariate was filled in"),
+    ("state", "State", "State", "learned embedding"),
+    ("loc", "Locality effect", "Locality effect (learned)", "learned embedding, one per locality"),
+    ("ONI_lag1", "El Niño (ONI)", "Same for every locality", "not tested: identical across localities"),
+    ("moy", "Month of year", "Same for every locality", "not tested: identical across localities"),
+]
+
+
 @torch.no_grad()
 def log_expected(model, x, lc, moy, st, lo, emb_mean, bs=8192):
     """log expected cases; emb_mean {"state"/"loc": mean vector} replaces that embedding's output."""
@@ -77,6 +100,8 @@ def main():
 
     eff = {g: np.full((panel.n_loc, 12), np.nan, np.float32) for g in list(GROUPS) + ["total"]}
     base_all = np.full((panel.n_loc, 12), np.nan, np.float32)
+    single = [v for v, *_ in VARS if v in feats]                 # covariates tested one at a time (summary only)
+    effv = {v: np.full((panel.n_loc, 12), np.nan, np.float32) for v in single if v != "ONI_lag1"}
     for mo in range(1, 13):
         (x, lc, moy, st, lo), _ = panel.batch(loc, torch.full_like(loc, a.year * 12 + mo - t0))
         base = log_expected(model, x, lc, moy, st, lo, {})
@@ -91,6 +116,9 @@ def main():
                 lc2[:, pos] = lcm[:, pos]
             alt = log_expected(model, x2, lc2, moy, st, lo, {emb: mean_emb[emb]} if emb else {})
             eff[g][:, mo - 1] = base - alt
+        for v in effv:                                           # each covariate on its own
+            x2 = x.clone(); fi = feats.index(v); x2[..., fi] = xm[..., fi]
+            effv[v][:, mo - 1] = base - log_expected(model, x2, lc, moy, st, lo, {})
         allx = xm.clone()                        # every group typical (any_missing and ONI kept as they are)
         keep = [feats.index(c) for c in ["any_missing", "ONI_lag1"] if c in feats]
         allx[..., keep] = x[..., keep]
@@ -128,8 +156,15 @@ def main():
     allm = np.isfinite(base_all)
     summary = {sub: {g: summ(eff[g], mask) for g in list(GROUPS) + ["total"]}
                for sub, mask in [("all", allm), ("top5", top & allm)]}
+    vsum = {sub: {v: summ(effv[v], mask) for v in effv} for sub, mask in [("all", allm), ("top5", top & allm)]}
+    for sub in vsum:                                             # case history, state and locality: from the groups
+        for v in ("cases_last", "cases_early", "state", "loc"):
+            vsum[sub][v] = summary[sub][v]
+    variables = [{"name": v, "label": lab, "group": grp, "how": how, "tested": v in vsum["all"],
+                  **({"all": vsum["all"][v], "top5": vsum["top5"][v]} if v in vsum["all"] else {})}
+                 for v, lab, grp, how in VARS]
     meta = {"label": label, "year": a.year, "dir": "data/contrib", "key": "dl",
-            "groups": [[g, GROUPS[g][0]] for g in GROUPS], "summary": summary,
+            "groups": [[g, GROUPS[g][0]] for g in GROUPS], "summary": summary, "variables": variables, "window": W,
             "n": {"all": int(allm.sum()), "top5": int((top & allm).sum())}}
     (ROOT / "app/data/explain_dl.js").write_text("window.EXPLAIN_DL = " + json.dumps(meta) + ";\n")
     print(f"Wrote {len(list(cdir.glob('dl_*.js')))} municipality files and app/data/explain_dl.js for '{label}'")
