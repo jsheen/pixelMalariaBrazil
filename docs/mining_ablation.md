@@ -24,6 +24,18 @@ inputs is identical (data, other covariates, settings, transformer seed), so the
 
 Garimpo in the annual map grew from 1,702 km² (2002) to 3,884 km² (2023), fastest from 2019.
 
+**How the labels relate.** They are separate dimensions, not one hierarchy:
+
+| | Labels | Set by | Used for |
+|---|---|---|---|
+| Alerta: what was cleared | primary forest, secondary forest, other (already-cleared land) | us, per pixel, from MapBiomas's vegetation map of the year before detection | deforestation inputs (primary, secondary) |
+| Alerta: why it was cleared (`VPRESSAO`) | illegal mining, legal mining, agriculture, … | MapBiomas analysts, per alert | mining input: illegal mining only |
+| Annual mining map: type of mining | garimpo or industrial; exposed or revegetated | MapBiomas classification, per 30 m pixel | mining input: garimpo, exposed or revegetated |
+
+So an illegal-mining clearing can be primary or secondary forest, and it counts in both the deforestation and the
+mining inputs. Garimpo (artisanal mining) can be legal or illegal; Alerta's illegal-mining label is about legal
+status, not the type of mining.
+
 ## Why distance weighting, not the 2 km buffer
 
 The other covariates use each locality's 2 km buffer, which matches the mosquito pathway (*An. darlingi* mostly
