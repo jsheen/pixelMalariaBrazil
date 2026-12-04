@@ -96,6 +96,32 @@ this works against the real-time results, not in their favour.
 **Fix (not done yet):** one extraction of Alerta for everything: training and real time from the same data and
 the same primary/secondary typing, with the publication dates, then refit.
 
+## Why not nowcast deforestation and mining, as for SIVEP?
+
+The case counts get a nowcast in the real-time plans: cases not yet entered by the 10th are estimated from the
+previous year's entry delays and spread across localities. The same could in principle be done for Alerta, scaling
+up each recent month's published clearing area by the share usually published by then. It would add little:
+
+- **The most recent month cannot be recovered.** Only 1–3% of a month's clearing area is published by the next
+  plan date. Dividing by a share that small multiplies any noise a hundredfold, and where nothing is published yet
+  there is nothing to scale up. The months that matter most are the ones a nowcast cannot reach.
+- **The location of missing clearings is unknown.** SIVEP's missing cases come from localities that already
+  report cases, so spreading them in proportion to recent counts works reasonably. New clearings often appear in
+  new places, which proportional spreading cannot anticipate.
+- **The older months are mostly known already.** With 30–80% of the area published three to six months after
+  detection, the inputs that summarise longer windows (INLA's 12-month window, the transformer's 24-month
+  sequence) already rest mostly on published clearings.
+
+Two better options, not done yet:
+
+1. **Train on "as known" inputs** (the fix for discrepancy 1): each training month counts only what was published
+   by its 10th, so the models learn what incomplete recent data looks like instead of reading "not yet published"
+   as "no clearing".
+2. **A faster source:** INPE's DETER publishes deforestation alerts, including a mining class, within days rather
+   than months. It is coarser than Alerta (it misses small clearings) and less validated, but last month's clearing
+   would actually be known by the 10th. The project has no DETER data yet: the folder named `predict_defo_deter`
+   holds only MapBiomas Alerta exports.
+
 ## Annual layers
 
 Annual MapBiomas layers (forest cover, forest edge, population, and the mining map) for year *Y − 1* are treated
