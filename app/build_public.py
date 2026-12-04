@@ -144,7 +144,7 @@ def main():
     dump(out / "data/realtime_dl_mining.js", head, rd)
 
     # aggregates and maps, as they are
-    for f in ["compare_mining.js", "delays.js", "states.js", "munis.js", "areas.js"]:
+    for f in ["compare_mining.js", "delays.js", "data_delays.js", "states.js", "munis.js", "areas.js"]:
         shutil.copy(src / f, out / "data" / f)
     (out / "data/public.js").write_text(
         "window.PUBLIC_BUILD = " + json.dumps({"created": datetime.now().strftime("%Y-%m-%d %H:%M")}) + ";\n")
