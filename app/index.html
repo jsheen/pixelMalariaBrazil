@@ -40,6 +40,10 @@
   .note { font-size: 12px; color: var(--text-secondary); background: var(--surface-2); border-radius: 6px;
           padding: 8px; margin-top: 8px; }
   .warn { border-left: 3px solid #f2a600; }
+  .note.fold { position: relative; padding-left: 20px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .note.fold::before { content: "▸"; position: absolute; left: 7px; font-size: 13px; color: var(--text-primary); }
+  .note.fold.open { white-space: normal; cursor: default; }
+  .note.fold.open::before { content: "▾"; cursor: pointer; }
   .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .tile { background: var(--surface-2); border-radius: 8px; padding: 8px 10px; }
   .tile .v { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -53,9 +57,16 @@
   td.n, th.n { text-align: right; }
   tbody tr { cursor: pointer; } tbody tr:hover { background: var(--surface-2); }
   #tablewrap { max-height: 360px; overflow-y: auto; }
-  .legend { background: rgba(255,255,255,.95); padding: 8px 10px; border-radius: 8px; line-height: 1.6;
-            box-shadow: 0 1px 4px rgba(0,0,0,.2); font-size: 12px; max-width: 230px; }
-  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 6px; vertical-align: -2px; }
+  .legend { background: rgba(255,255,255,.95); padding: 6px 8px; border-radius: 6px; line-height: 1.45;
+            box-shadow: 0 1px 4px rgba(0,0,0,.2); font-size: 10.5px; width: 175px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+  .legend .info { cursor: pointer; color: var(--text-secondary); padding: 0 3px; }
+  .legend .info:hover { color: var(--text-primary); }
+  .legend .lgnotes { font-size: 9.5px; color: var(--text-secondary); line-height: 1.35; margin: 3px 0 2px; }
+  .legend .lgbar { display: flex; height: 9px; margin-top: 4px; border-radius: 2px; overflow: hidden; }
+  .legend .lgbar span { flex: 1; }
+  .legend .lgticks { position: relative; height: 13px; margin-bottom: 2px; font-size: 9.5px; color: var(--text-secondary); }
+  .legend .lgticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
   .chartlegend { display: flex; gap: 14px; font-size: 12px; margin: 4px 0; }
   .chartlegend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
   #tip { position: fixed; pointer-events: none; background: #191919; color: #fff; padding: 6px 8px; border-radius: 6px;
@@ -133,7 +144,7 @@
         (1 − zero-probability). The model's zero part is a single constant, so k must be 2 or more to tell localities apart.</div>
     </div>
 
-    <div class="note" id="calibNote" style="display:none"></div>
+    <div class="note fold" title="Click to expand" id="calibNote" style="display:none"></div>
 
     <h2>Budget</h2>
     <label for="budgetPct">Share of localities checked per month</label>
@@ -141,7 +152,7 @@
     <label for="budget">Locality visits per month</label>
     <div class="row"><input type="range" id="budgetR" min="1" max="1000" value="100"><input type="number" id="budget" min="0" value="100" style="max-width:80px"></div>
     <label for="state">Restrict to state</label><select id="state"><option value="">All states</option></select>
-    <div class="note" id="method"></div>
+    <div class="note fold" title="Click to expand" id="method"></div>
     <button class="action" id="export">Export plan for the year (CSV)</button>
     </div>
   </aside>
@@ -152,17 +163,25 @@
     <div class="tabs" id="viewTabs" style="margin-top:0"><button data-v="month" class="on">This month</button><button data-v="year">Whole year</button></div>
     <h2 id="sumTitle" style="margin-top:10px">Plan</h2>
     <div class="tiles" id="tiles"></div>
+    <div class="note fold" title="Click to expand" id="histNote" style="margin:0 0 10px"></div>
     <h2 id="chartTitle">Observed cases reached, by month</h2>
     <div class="note warn" id="insampleNote" style="display:none;margin:0 0 6px">In-sample: the model was fitted on this year, so the observed-case shares are optimistic. Use them to compare months, not as a forecast test.</div>
     <div class="chartlegend"><span><i class="modelSw" style="background:var(--series-1)"></i><span class="modelLab">Model plan</span></span>
       <span class="rawLeg" style="display:none"><i style="background:var(--series-1)"></i>Model without nowcast</span>
       <span><i style="background:var(--baseline)"></i><span class="baseLab">Visit last month's highest</span></span></div>
     <svg id="chart" width="398" height="186" role="img" aria-label="Share of observed cases in targeted localities by month"></svg>
+    <h2 id="wasteTitle">Wasted visits, by month</h2>
+    <div class="chartlegend" style="flex-wrap:wrap;row-gap:2px"><span><i class="modelSw" style="background:var(--series-1)"></i><span class="modelLab">Model plan</span></span>
+      <span class="rawLeg" style="display:none"><i style="background:var(--series-1)"></i>Model without nowcast</span>
+      <span><i style="background:var(--baseline)"></i>Last month's highest</span>
+      <span><i style="background:#191919"></i>Best possible</span></div>
+    <svg id="waste" width="398" height="170" role="img" aria-label="Share of visits to localities with no observed cases, by month and strategy"></svg>
+    <div class="sub" id="wasteNote" style="margin:2px 0 10px"></div>
     <div id="mnWrap"><h2 id="mnTitle">Mining alerts by month</h2>
     <table id="mnTbl"><thead><tr><th>Month detected</th><th class="n">Garimpo (solid)</th><th class="n">Legal (dashed)</th></tr></thead><tbody id="mnBody"></tbody></table>
     <div class="sub" id="mnNote" style="margin:4px 0 12px"></div></div>
     <h2 id="stTitle">Targeted by state</h2>
-    <table id="stateTbl"><thead><tr><th>State</th><th class="n">Localities</th><th class="n">Targeted</th><th class="n">% of state</th><th></th><th class="n" title="Observed cases in targeted localities, share of the state's cases this month">Obs. cases reached</th></tr></thead><tbody id="stBody"></tbody></table>
+    <table id="stateTbl"><thead><tr><th>State</th><th class="n">Localities</th><th class="n">Targeted</th><th class="n">% of state</th><th></th><th class="n" title="Observed cases in targeted localities, share of the state's cases this month">Obs. cases reached</th><th class="n" id="thHist"></th></tr></thead><tbody id="stBody"></tbody></table>
     <h2 id="tblTitle">Targeted localities</h2>
     <div id="tablewrap"><table><thead><tr>
       <th>#</th><th>Locality</th><th>State</th><th class="n" title="Expected cases">Exp.</th><th class="n" id="thP">P(≥k)</th><th class="n" title="Observed cases (hold-out)">Obs.</th>
@@ -177,7 +196,7 @@
   <table id="dlTable"><thead><tr><th>State</th><th class="n">Cases</th><th class="n">Median delay (days)</th><th class="n">90% entered by (days)</th>
     <th class="n">In by day 10 of next month</th><th></th><th class="n">In by end of next month</th>
     <th class="n" title="Municipalities (notifying) with 200+ cases: lowest and highest share in by day 10 of the next month">Range across municipalities</th></tr></thead><tbody></tbody></table>
-  <div class="note" id="dlNote" style="margin-top:12px;max-width:900px"></div>
+  <div class="note fold" title="Click to expand" id="dlNote" style="margin-top:12px;max-width:900px"></div>
   <h2>Date columns in SIVEP-Malaria</h2>
   <table id="dtTable"><thead><tr><th>Column</th><th>What it is</th><th class="n">Filled in</th>
     <th class="n" title="Median days from the notification date (negative = before)">Median vs notification</th>
@@ -197,7 +216,7 @@
     <li><b>Check.</b> Using only the cases entered by 10 October 2024, the nowcast put September 2024 at 11,354 cases; the final count was 11,394.
       That is one date: it should be repeated over many months before relying on it.</li>
   </ol>
-  <div class="note" style="max-width:900px"><b>Limits.</b> Delays are assumed to look like the recent past and to be the same across a state,
+  <div class="note fold" title="Click to expand" style="max-width:900px"><b>Limits.</b> Delays are assumed to look like the recent past and to be the same across a state,
     but some municipalities are much slower than others (table above). <code>DT_DIGIT</code> may be updated when a record is edited, which would
     make delays look longer than they are; an older copy of the database would show the true delay.</div>
 </div>
@@ -221,6 +240,7 @@
 <script src="data/delays.js"></script>
 <script src="data/realtime.js"></script>
 <script src="data/mining.js"></script>
+<script src="data/history.js"></script>
 <script>
 "use strict";
 const D = window.APP_DATA;
@@ -314,6 +334,7 @@ function arrays() {
   cache = { key, exp, score, expRaw, scoreRaw, breaks: qs };
   return cache;
 }
+const HIST = window.HISTORY ? new Set(HISTORY.ids) : null;
 const inState = i => !S.state || L_.state[i] === S.state;
 
 // Optimal plan. Each visit costs the same, so the top-B localities by score maximise the
@@ -392,8 +413,9 @@ function resize() {
 map.on("zoomend", resize);
 
 const legend = L.control({ position: "bottomleft" });
-legend.onAdd = () => L.DomUtil.create("div", "legend");
+legend.onAdd = () => { const d = L.DomUtil.create("div", "legend"); L.DomEvent.disableClickPropagation(d); return d; };
 legend.addTo(map);
+let legendNotes = false;   // legend footnotes, toggled by the ⓘ
 
 function colorFor(v, br) {
   if (isNaN(v)) return null;
@@ -474,14 +496,18 @@ function render() {
   // legend
   const lab = S.metric === "expected" ? "Expected cases" : `P(≥ ${S.k} cases)`;
   const f = v => S.metric === "expected" ? fmt(v, 2) : pct(v);
-  const edges = [null, ...breaks, null];
-  legend.getContainer().innerHTML = `<b>${lab}, ${MONTHS[mi]} ${S.year}</b><br>` +
-    SEQ.map((c, b) => `<i style="background:${c}"></i>${edges[b] == null ? "≤ " + f(edges[b + 1]) : edges[b + 1] == null ? "> " + f(edges[b]) : f(edges[b]) + " – " + f(edges[b + 1])}`).reverse().join("<br>") +
-    `<br><i style="border:2.5px solid ${getVar("--target")};background:none;width:12px;height:12px;box-sizing:border-box"></i>Targeted this month` +
-    (window.MINING && String(MINING.year) === String(S.year) ? `<br><i style="border:2px solid ${MINE};background:none;width:12px;height:12px;border-radius:50%;box-sizing:border-box"></i>Illegal mining (garimpo) alert` +
-      `<br><i style="border:2px dashed ${MINE};background:none;width:12px;height:12px;border-radius:50%;box-sizing:border-box"></i>Legal mining alert` +
-      `<br><span class="sub">Mining: new clearing detected this month within the 2 km buffer (MapBiomas Alerta, by detection date).</span>` : "") +
-    `<br><span class="sub">Circles = ${D.buffer_km} km buffer (min. size when zoomed out). Colour classes: year percentiles 50/75/90/97/99.</span>`;
+  const notes = `Circles = ${D.buffer_km} km buffer (min. size when zoomed out). Colour classes: year percentiles 50/75/90/97/99.` +
+    (window.MINING && String(MINING.year) === String(S.year) ? " Mining: new clearing detected this month within the 2 km buffer (MapBiomas Alerta, by detection date)." : "");
+  legend.getContainer().innerHTML = `<b>${lab}, ${MONTHS[mi]} ${S.year}</b> <span class="info" title="Show / hide notes">${legendNotes ? "▾" : "ⓘ"}</span>` +
+    `<div class="lgnotes" style="display:${legendNotes ? "block" : "none"}">${notes}</div>` +
+    `<div class="lgbar">${SEQ.map(c => `<span style="background:${c}"></span>`).join("")}</div>` +
+    `<div class="lgticks">${breaks.map((v, b) => `<span style="left:${(b + 1) / SEQ.length * 100}%">${f(v)}</span>`).join("")}</div>` +
+    `<i style="border:2.5px solid ${getVar("--target")};background:none;box-sizing:border-box"></i>Targeted this month` +
+    (window.MINING && String(MINING.year) === String(S.year) ? `<br>Mining alert: <i style="border:2px solid ${MINE};background:none;box-sizing:border-box;margin-left:3px"></i>illegal` +
+      `<i style="border:2px dashed ${MINE};background:none;box-sizing:border-box;margin-left:6px"></i>legal` : "");
+  legend.getContainer().querySelector(".info").onclick = e => {
+    legendNotes = !legendNotes; e.target.textContent = legendNotes ? "▾" : "ⓘ";
+    legend.getContainer().querySelector(".lgnotes").style.display = legendNotes ? "block" : "none"; };
 
   // summary tiles
   const sum = (js, a) => js.reduce((t, j) => t + (a[j] ?? 0), 0);
@@ -533,12 +559,16 @@ function render() {
   $("chartTitle").textContent = `Observed cases reached, by ${windowed() ? "planning window (10th to 9th)" : "month"}${ins ? " (in-sample)" : " (hold-out)"}`;
   [...$("monthSel").options].forEach((o, k) => o.textContent = windowed() ? `${FULL[k]} 10 – ${FULL[(k + 1) % 12]} 9` : FULL[k]);
   drawChart(P, y, sum, hasObs);
+  drawWaste(P, y, hasObs);
 
   // per-state table: localities targeted this month, out of that state's localities
   styleStates();
   const st = {};
   for (const j of allM) { const n = L_.state[Math.floor(j / 12)];
-    (st[n] ||= { n: 0, t: 0, obs: 0, obsT: 0 }).n++; st[n].obs += y.cases[j] ?? 0; }
+    (st[n] ||= { n: 0, t: 0, obs: 0, obsT: 0, h: 0 }).n++; st[n].obs += y.cases[j] ?? 0;
+    if (HIST && HIST.has(L_.id[Math.floor(j / 12)])) st[n].h++; }
+  const hTot = rowsH => rowsH.reduce((t, [, r]) => t + r.h, 0);
+  const hCell = (h, n) => HIST ? `<td class="n" title="${h.toLocaleString()} of ${n.toLocaleString()}">${pct(h / n)}</td>` : "";
   for (const j of P.chosen[mi]) { const r = st[L_.state[Math.floor(j / 12)]]; r.t++; r.obsT += y.cases[j] ?? 0; }
   const rowsS = Object.entries(st).sort((a, b) => b[1].t - a[1].t || b[1].n - a[1].n);
   const maxShare = Math.max(1e-9, ...rowsS.map(([, r]) => r.t / r.n));
@@ -546,8 +576,11 @@ function render() {
   $("stBody").innerHTML = rowsS.map(([nm, r]) =>
     `<tr data-st="${nm}" class="${nm === S.state ? "sel" : ""}"><td>${nm}</td><td class="n">${r.n.toLocaleString()}</td><td class="n"><b>${r.t}</b></td>` +
     `<td class="n">${pct(r.t / r.n)}</td><td style="width:60px"><span class="bar" style="width:${Math.round(56 * (r.t / r.n) / maxShare)}px"></span></td>` +
-    `<td class="n">${hasObs && r.obs ? pct(r.obsT / r.obs) : "–"}</td></tr>`).join("") +
-    `<tr><td><b>Total</b></td><td class="n">${allM.length.toLocaleString()}</td><td class="n"><b>${P.chosen[mi].length}</b></td><td class="n">${pct(P.chosen[mi].length / allM.length)}</td><td></td><td class="n">${hasObs ? pct(obsM / obsAll) : "–"}</td></tr>`;
+    `<td class="n">${hasObs && r.obs ? pct(r.obsT / r.obs) : "–"}</td>${hCell(r.h, r.n)}</tr>`).join("") +
+    `<tr><td><b>Total</b></td><td class="n">${allM.length.toLocaleString()}</td><td class="n"><b>${P.chosen[mi].length}</b></td><td class="n">${pct(P.chosen[mi].length / allM.length)}</td><td></td><td class="n">${hasObs ? pct(obsM / obsAll) : "–"}</td>${hCell(hTot(rowsS), allM.length)}</tr>`;
+  $("thHist").textContent = HIST ? `Any case ${HISTORY.from}–${String(HISTORY.to).slice(2)}` : "";
+  $("thHist").title = HIST ? `Share of the state's localities with at least one case in ${HISTORY.from}–${HISTORY.to}` : "";
+  $("histNote").innerHTML = HIST ? `<b>${hTot(rowsS).toLocaleString()}</b> of ${allM.length.toLocaleString()} localities (${pct(hTot(rowsS) / allM.length)}) had at least one case in ${HISTORY.from}–${HISTORY.to}.` : "";
 
   // table
   const m = model();
@@ -562,7 +595,7 @@ function render() {
   if (whyI != null) openWhy(whyI);
   const F = RT && S.rt ? RT.entered_share : null;
   $("rtNote").innerHTML = !RT ? "No entry-date data loaded (app/prepare_realtime_data.R): final counts only."
-    : S.rt === 0 ? "Uses last month's final counts, entered weeks later: what you would <b>not</b> have when planning. For comparison only."
+    : !rtInputs().live ? `No real-time inputs for ${S.year}: final counts are used.`
     : `Plans as if made on the ${S.rt === 1 ? "1st" : S.rt + "th"} of each month, for visits until the ${S.rt - 1}th of the next; scored on the cases notified in that window. Every model input is as known on that day. Last month's cases: only part are entered (on average Amazonas ${pct(F["Amazonas"] ?? 1)}, Pará ${pct(F["Pará"] ?? 1)}, Roraima ${pct(F["Roraima"] ?? 1)}). ` +
       `<b>Model + nowcast</b>: the nowcast fills in the missing cases, then the model ranks localities with those counts and its other inputs. <b>Last month's highest</b>: those counts as they stand. The nowcast's entry delays are learnt from ${RT.completeness_from}. ` +
       `The months before last are also as entered by then. Forest area, edge and population: ${RT.year - 1} maps. Deforestation: MapBiomas Alerta alerts published by then. Climate: last month's ERA5-Land, out by about the 8th. ` +
@@ -613,6 +646,50 @@ function drawChart(P, y, sum, hasObs) {
     el.addEventListener("click", () => { S.month = r.m + 1; syncMonths(); render(); });
   });
 }
+// wasted visits: targeted localities with 0 observed cases in the month (or planning window)
+function drawWaste(P, y, hasObs) {
+  const svg = $("waste"), W = 398, H = 170, ml = 34, mb = 22, mt = 8, iw = W - ml - 4, ih = H - mt - mb;
+  $("wasteTitle").textContent = `Wasted visits (0 observed cases), by ${windowed() ? "planning window" : "month"}`;
+  if (!hasObs) { svg.innerHTML = `<text x="8" y="20" font-size="12" fill="#666">No observed cases in this run.</text>`; $("wasteNote").textContent = ""; return; }
+  const live = !!P.chosenRaw;
+  const strat = [[modelLab(), "chosen", colModel()], ...(live ? [[rawLab, "chosenRaw", getVar("--series-1")]] : []),
+                 [baseLab(), "baseline", getVar("--baseline")], ["Best possible", "oracle", "#191919"]];
+  const waste = js => { let w = 0, n = 0; for (const j of js) { const c = y.cases[j]; if (c == null) continue; n++; if (c === 0) w++; } return { w, n }; };
+  const rows = MONTHS.map((_, m) => ({ m, v: strat.map(([, key]) => waste(P[key][m])) }));
+  const share = o => o.n ? o.w / o.n : NaN;
+  const top = Math.max(0.05, Math.ceil(Math.max(...rows.flatMap(r => r.v.map(share)).filter(v => !isNaN(v)), 0) * 20) / 20);
+  const sy = v => mt + ih - (v / top) * ih, bw = iw / 12, nb = strat.length;
+  let s = "";
+  const step = top <= 0.05 ? 0.01 : top <= 0.2 ? 0.05 : top <= 0.6 ? 0.1 : 0.2;
+  for (let v = 0; v <= top + 1e-9; v += step)
+    s += `<line x1="${ml}" x2="${W - 4}" y1="${sy(v)}" y2="${sy(v)}" stroke="#ececec"/><text x="${ml - 4}" y="${sy(v) + 4}" font-size="10" fill="#666" text-anchor="end">${Math.round(v * 100)}%</text>`;
+  const bar = (x, v, col) => {
+    if (isNaN(v) || v <= 0) return "";
+    const h = ih * v / top, r = Math.min(3, h, ((bw - 3) / nb - 1) / 2), w = (bw - 3) / nb - 1;
+    return `<path d="M${x},${mt + ih} v${-(h - r)} q0,${-r} ${r},${-r} h${w - 2 * r} q${r},0 ${r},${r} v${h - r} z" fill="${col}"/>`;
+  };
+  rows.forEach((r, k) => {
+    const x0 = ml + k * bw + 1.5, w = (bw - 3) / nb, cx = ml + k * bw + bw / 2, sel = r.m === S.month - 1;
+    r.v.forEach((o, b) => s += bar(x0 + b * w, share(o), strat[b][2]));
+    s += `<text x="${cx}" y="${H - 6}" font-size="10" fill="${sel ? "#191919" : "#666"}" font-weight="${sel ? 700 : 400}" text-anchor="middle">${MONTHS[r.m][0]}</text>`;
+    s += `<rect x="${ml + k * bw}" y="${mt}" width="${bw}" height="${ih + mb}" fill="transparent" data-m="${r.m}"/>`;
+  });
+  s += `<line x1="${ml}" x2="${W - 4}" y1="${mt + ih}" y2="${mt + ih}" stroke="#bbb"/>`;
+  svg.innerHTML = s;
+  svg.querySelectorAll("rect[data-m]").forEach(el => {
+    const r = rows[+el.dataset.m];
+    el.addEventListener("mousemove", e => showTip(e, `<b>${winLab(r.m)}, ${S.year}</b> · visits with 0 observed cases` +
+      r.v.map((o, b) => `<br>${strat[b][0]}: ${o.w.toLocaleString()} of ${o.n.toLocaleString()} (${pct(share(o))})`).join("")));
+    el.addEventListener("mouseleave", hideTip);
+    el.addEventListener("click", () => { S.month = r.m + 1; syncMonths(); render(); });
+  });
+  // totals for the period shown in the tiles (this month, or the whole year)
+  const ms = S.view === "year" ? rows : [rows[S.month - 1]];
+  const tot = strat.map((_, b) => ms.reduce((a, r) => ({ w: a.w + r.v[b].w, n: a.n + r.v[b].n }), { w: 0, n: 0 }));
+  $("wasteNote").innerHTML = `${S.view === "year" ? "Over the year" : winLab(S.month - 1)}: ` +
+    strat.map(([lab], b) => `${lab.toLowerCase()} <b>${tot[b].w.toLocaleString()}</b> (${pct(share(tot[b]))})`).join(" · ") +
+    `. Best possible is above 0 only when there are more visits than localities with cases.`;
+}
 function getVar(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
 
 // ---------- export ----------
@@ -645,8 +722,8 @@ const FULL = ["January","February","March","April","May","June","July","August",
 FULL.forEach((mn, i) => $("monthSel").add(new Option(mn, i + 1)));
 $("monthSel").onchange = e => { S.month = +e.target.value; render(); };
 if (RT) RT.days.forEach(d => $("rtSel").add(new Option(`Plan on the ${d}th, with nowcast`, d)));
-$("rtSel").add(new Option("Final counts (hindsight)", 0));
-$("rtSel").value = RT ? S.rt : 0; if (!RT) S.rt = 0;
+if (!RT) { S.rt = 0; $("rtSel").add(new Option("Final counts (no real-time data loaded)", 0)); }
+$("rtSel").value = S.rt;
 $("rtSel").onchange = e => { S.rt = +e.target.value; render(); };
 function syncMonths() { $("monthSel").value = S.month; }
 function seg(id, key, after) {
@@ -904,6 +981,13 @@ if (whyMatch) { const i = L_.id.indexOf(decodeURIComponent(whyMatch[1]));
   if (i >= 0) { map.setView([L_.lat[i], L_.lon[i]], 10); openWhy(i); } }
 if (location.hash === "#tab=effects") document.querySelector('#mainTabs button[data-tab="fx"]').click();
 if (location.hash === "#tab=delay") document.querySelector('#mainTabs button[data-tab="delay"]').click();
+// grey notes start folded to one line; click to expand / collapse
+document.addEventListener("click", e => {
+  const n = e.target.closest(".note.fold");
+  if (!n || e.target.closest("a, button, input, select")) return;
+  if (n.classList.contains("open") && window.getSelection().toString()) return;   // let people select text in an open note
+  n.classList.toggle("open"); n.title = n.classList.contains("open") ? "" : "Click to expand";
+});
 </script>
 </body>
 </html>

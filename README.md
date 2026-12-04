@@ -42,3 +42,5 @@ The Targeting tab's "Last month's cases" switch reads `app/data/realtime.js`, bu
 published by then via pipeline/pull_alerta_vintages.py; the fit itself is unchanged), and cases notified in each 10th-to-9th visit window (the plans are scored
 on those; the December window uses NOTI25 for January), for the model + nowcast vs the
 simple last-month ranking. Holds case counts: local only.
+The "Targeted by state" table's "Any case 2019–23" column reads `app/data/history.js`, built by `Rscript app/prepare_history_data.R [FROM TO]`
+from `twokm/merged.csv`: the ids of localities with at least one case in the window (default 2019–2023). Local only.
