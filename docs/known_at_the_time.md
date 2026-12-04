@@ -115,9 +115,31 @@ Mining enters both models from two sources:
 
 Only 7% of mining clearings (2019–2024) touch any locality's 2 km buffer; the median clearing is 17 km from the
 nearest locality. So mining is measured as a distance-weighted area around each locality's point (half weight at
-10 km for INLA; several scales for the transformer), not within the 2 km buffer. The publication lag above applies
-to the Alerta mining input exactly as it does to deforestation, and so does discrepancy 1. Discrepancy 2 does not:
-mining comes from a single extraction, used for both training and real time.
+10 km for INLA; several scales for the transformer), not within the 2 km buffer: each 100 m piece of a clearing
+counts with weight 0.5^(d / 10 km) at a locality d km away, and not at all beyond 50 km.
+
+**How much of the illegal-mining clearing area the 10 km input captures** (Alerta, 2019–2024, Legal Amazon;
+weight at the nearest locality):
+
+| State | Area | Enters any locality's input (≤ 50 km) | Weight ≥ ½ (≤ 10 km) | ¼–½ (10–20 km) | < ¼ (20–50 km) | 0 (> 50 km) | Mean weight (by area) |
+|---|---|---|---|---|---|---|---|
+| **All** | 44,048 ha | **79%** | 42% | 21% | 15% | 21% | **0.41** |
+| Pará | 35,271 ha | 78% | 43% | 21% | 14% | 22% | 0.41 |
+| Mato Grosso | 3,212 ha | 78% | 34% | 33% | 11% | 22% | 0.40 |
+| Amazonas | 2,590 ha | 72% | 27% | 7% | 37% | 28% | 0.27 |
+| Roraima | 1,703 ha | 100% | 64% | 26% | 10% | 0% | 0.62 |
+| Amapá | 514 ha | 100% | 97% | 1% | 1% | 0% | 0.82 |
+| Rondônia | 373 ha | 100% | 45% | 20% | 35% | 0% | 0.46 |
+| Acre | 302 ha | 87% | 17% | 29% | 42% | 13% | 0.28 |
+
+So about four-fifths of the clearing area enters at least one locality's input (against 10% within 2 km), and the
+average piece counts at 0.41 of full weight at its nearest locality. The fifth that enters no input lies more than
+50 km from any registered locality, mostly remote garimpos in Pará and Amazonas; cases from there reach the data
+only if they are recorded at a registered locality. The transformer's 25 km scale has the same 50 km cut-off but
+weights distant mining more (a piece 40 km away counts at a third, rather than 1/16).
+
+The publication lag above applies to the Alerta mining input exactly as it does to deforestation, and so does
+discrepancy 1. Discrepancy 2 does not: mining comes from a single extraction, used for both training and real time.
 
 Before 2019, when Alerta starts, the Alerta mining input is unknown rather than zero: INLA's year effects absorb
 the difference, and for the transformer those months carry its missing-data flag.
