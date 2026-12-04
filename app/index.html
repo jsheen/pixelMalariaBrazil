@@ -200,7 +200,7 @@
     </tr></thead><tbody id="tbody"></tbody></table></div>
   </div>
 <div id="delays">
-  <h1>Reporting delay</h1>
+  <h1>Case reporting delay</h1>
   <div class="lede" id="dlLede"></div>
   <div class="chartlegend" id="dlLegend"></div>
   <svg id="dlPlot" role="img" aria-label="Share of cases entered by days since notification, by state"></svg>
@@ -1445,6 +1445,7 @@ function drawDataDelays() {
 document.querySelectorAll("#mainTabs button").forEach(b => b.onclick = () => {
   document.querySelectorAll("#mainTabs button").forEach(x => x.classList.toggle("on", x === b));
   const t = b.dataset.tab; document.body.classList.toggle("fx", t !== "map");   // any non-map tab hides the map and panels
+  if (BOTH_MINING && !PUB) $("miningPick").style.display = t === "delay" ? "none" : "";   // delays don't depend on the models
   $("effects").style.display = t === "fx" ? "block" : "none";
   $("delays").style.display = t === "delay" ? "block" : "none";
   $("compare").style.display = t === "cmp" ? "block" : "none";
