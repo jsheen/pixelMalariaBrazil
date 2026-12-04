@@ -28,8 +28,9 @@ ANNUAL = [
      "released": "21 Aug 2024", "lag": "about 8 months after the year ends", "source": "MapBiomas Collection 9 launch"},
     {"data": "LandScan population", "covers": "2023", "released": "2 Dec 2024", "lag": "about 11 months",
      "source": "NGA / ORNL release"},
-    {"data": "ERA5-Land climate (monthly)", "covers": "last month", "released": "within about a week",
-     "lag": "known by the 10th", "source": "ECMWF / Copernicus"},
+    {"data": "ERA5-Land climate (built from the daily aggregates)", "covers": "last month",
+     "released": "daily data about 8 days behind (Earth Engine, checked 4 Dec 2026)",
+     "lag": "known by the 10th; the ready-made monthly product lags over a month", "source": "ECMWF via Earth Engine"},
     {"data": "El Niño (ONI)", "covers": "last month", "released": "early the next month", "lag": "known by the 10th",
      "source": "NOAA CPC"},
 ]
