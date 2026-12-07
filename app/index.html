@@ -75,16 +75,19 @@
                   background: var(--text-primary); color: #fff; font: inherit; cursor: pointer; }
   #empty { padding: 40px; }
   .public .obsc, .public #obsCharts, .public #mnWrap, .public #histNote, .public #calibNote, .public #thHist { display: none !important; }
-  .tabs { display: flex; gap: 2px; background: var(--surface-2); border-radius: 8px; padding: 3px; margin: 12px 0 4px; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 2px; background: var(--surface-2); border-radius: 8px; padding: 3px; margin: 12px 0 4px; }
   .tabs button { flex: 1 1 auto; min-width: 0; white-space: nowrap; border: 0; background: none; padding: 6px 5px; border-radius: 6px; font: inherit; font-size: 13px; font-weight: 600;
                  color: var(--text-secondary); cursor: pointer; }
   .tabs button.on { background: var(--surface-1); color: var(--text-primary); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
   #effects { grid-column: 2 / 4; overflow-y: auto; padding: 22px 30px; background: var(--surface-1); display: none; }
   body.fx #effects { display: block; } body.fx #map, body.fx #right, body.fx .tgt { display: none; }
-  #delays { grid-column: 2 / 4; overflow-y: auto; padding: 22px 30px; background: var(--surface-1); display: none; }
-  #delays h1 { font-size: 18px; } #delays .lede { color: var(--text-secondary); margin: 4px 0 14px; max-width: 900px; }
+  #delays, #coverage { grid-column: 2 / 4; overflow-y: auto; padding: 22px 30px; background: var(--surface-1); display: none; }
+  #delays h1, #coverage h1 { font-size: 18px; } #delays .lede, #coverage .lede { color: var(--text-secondary); margin: 4px 0 14px; max-width: 900px; }
   #dlLegend span { cursor: pointer; user-select: none; } #dlLegend span.off { opacity: .35; }
   #dlTable td, #dlTable th { padding: 5px 8px; } #dlTable .mbar { display: inline-block; height: 8px; border-radius: 0 4px 4px 0; vertical-align: 0; }
+  #coverage h2 { margin-top: 22px; } #coverage .tiles { grid-template-columns: repeat(4, minmax(0, 220px)); margin-bottom: 6px; }
+  #coverage table { max-width: 1000px; } #coverage table td, #coverage table th { padding: 5px 8px; } #coverage tbody tr { cursor: default; }
+  #covBar text, #covHist text, #covOut text { font-size: 11px; fill: var(--text-secondary); } #coverage .seg { display: inline-flex; margin: 0 10px 8px 0; }
   #delays ol.method { max-width: 900px; padding-left: 20px; line-height: 1.55; } #delays ol.method li { margin-bottom: 6px; }
   #dtTable td, #dtTable th { padding: 5px 8px; vertical-align: top; } #dtTable td.desc { color: var(--text-secondary); max-width: 330px; }
   #dtTable tr.used td:first-child { font-weight: 700; }
@@ -125,7 +128,7 @@
   <aside>
     <h1>Malaria hotspot targeting</h1>
     <div class="sub" id="created"></div>
-    <div class="tabs" id="mainTabs"><button data-tab="map" class="on">Targeting</button><button data-tab="cmp">Compare</button><button data-tab="fx">Effects</button><button data-tab="delay">Delays</button></div>
+    <div class="tabs" id="mainTabs"><button data-tab="map" class="on">Targeting</button><button data-tab="cmp">Compare</button><button data-tab="fx">Effects</button><button data-tab="delay">Delays</button><button data-tab="cov">Coverage</button></div>
     <div id="miningPick" style="display:none"><h2>Mining in the models</h2>
       <div class="seg" id="miningSeg"><button data-v="0" class="on">Not in the models</button><button data-v="1">In the models</button></div>
       <div class="sub" id="miningNote" style="margin-top:4px"></div></div>
@@ -199,6 +202,31 @@
       <th>#</th><th>Locality</th><th>State</th><th class="n" title="Expected cases">Exp.</th><th class="n" id="thP">P(≥k)</th><th class="n obsc" title="Observed cases (hold-out)">Obs.</th>
     </tr></thead><tbody id="tbody"></tbody></table></div>
   </div>
+<div id="coverage">
+  <h1>Which cases the localities cover</h1>
+  <div class="lede" id="covLede"></div>
+  <div class="tiles" id="covTiles"></div>
+  <svg id="covBar" role="img" aria-label="Share of the year's cases by whether their locality is on this page"></svg>
+  <div class="chartlegend" id="covLegend"></div>
+  <h2>By state of infection</h2>
+  <table id="covStates"><thead></thead><tbody></tbody></table>
+  <h2>Number of inhabitants or buildings per locality</h2>
+  <div class="sub" id="covSizeLede" style="max-width:900px;margin-bottom:8px"></div>
+  <div class="seg" id="covVar"><button data-v="inh" class="on">Inhabitants</button><button data-v="bld">Buildings</button></div><div class="seg" id="covW"><button data-v="localities" class="on">Localities</button><button data-v="cases">Cases</button></div>
+  <div class="chartlegend" id="covHistLegend"></div>
+  <svg id="covHist" role="img" aria-label="Distribution of locality sizes"></svg>
+  <table id="covSize" style="margin-top:10px"><thead></thead><tbody></tbody></table>
+  <div id="covOutWrap"><h2>Area of the mapped localities</h2>
+  <div class="sub" id="covOutLede" style="max-width:900px;margin-bottom:8px"></div>
+  <div class="tiles" id="covOutTiles"></div>
+  <div class="seg" id="covOW"><button data-v="localities" class="on">Localities</button><button data-v="cases">Cases</button></div>
+  <div class="chartlegend" id="covOutLegend"></div>
+  <svg id="covOut" role="img" aria-label="Distribution of mapped locality areas"></svg>
+  <table id="covOutTable" style="margin-top:10px"><thead></thead><tbody></tbody></table></div>
+  <h2>Kind of place</h2>
+  <table id="covKinds"><thead></thead><tbody></tbody></table>
+  <div class="note fold" title="Click to expand" id="covNote" style="margin-top:12px;max-width:900px"></div>
+</div>
 <div id="delays">
   <h1>Case reporting delay</h1>
   <div class="lede" id="dlLede"></div>
@@ -304,6 +332,7 @@
 <script src="data/history.js"></script>
 <script src="data/compare.js"></script>
 <script src="data/areas.js"></script>
+<script src="data/coverage.js"></script>
 <script src="data/public.js"></script>
 <script>
 // Public build (app/build_public.py): no case counts, so the observed-case scores, mining alerts and case history are off.
@@ -1458,15 +1487,147 @@ function drawDataDelays() {
     2019, Alerta's first year, was published with a backlog. The real-time plans treat the previous year's annual maps as available from January,
     about 7.5 months (MapBiomas) to 11 months (LandScan) earlier than they were released; and each MapBiomas collection revises past years, so the maps used here are today's view of those years. Built ${X.created}.`;
 }
+// ---- Coverage tab: share of the year's cases in the page's localities, and locality sizes (app/prepare_coverage_data.R)
+const COVCOL = { app: "#257de0", no_coords: "#f47230", abroad: "#8c8c88", model_not_app: "#b9b9b4", no_locality: "#d4d4cf", mapped_not_model: "#e3e3de", other_registry: "#e3e3de", not_registered: "#e3e3de" };
+let covVar = "inh", covW = "localities", covOW = "localities";
+function drawCoverage() {
+  const C = window.COVERAGE;
+  if (!C) { $("covLede").textContent = "No coverage data: run Rscript app/prepare_coverage_data.R"; return; }
+  const pc = v => `${(100 * v).toFixed(1)}%`, n = v => Math.round(v).toLocaleString(), T = C.total;
+  const cat = k => C.cats.find(c => c.cat === k) || { cases: 0, localities: 0 };
+  const app = cat("app"), nc = cat("no_coords");
+  $("covLede").innerHTML = `The models cover ${n(C.app_localities)} localities. Of the ${n(T)} malaria cases notified in ${C.year}
+    (positive exams, no cure-verification slides, as in the models), <b>${pc(app.cases / T)}</b> were infected in one of them.
+    Most of the rest were infected in localities that are in the SIVEP locality registry but have no coordinates, so they can't be placed on the map.
+    Shares of cases reached on the other tabs are shares of the ${pc(app.cases / T)}: multiply by it for a share of all cases in the Legal Amazon.`;
+  $("covTiles").innerHTML = [
+    [pc(app.cases / T), `of ${C.year} cases are in the page's localities (${n(app.cases)})`],
+    [pc(nc.cases / T), `in ${n(nc.localities)} registered localities without coordinates`],
+    [pc(cat("abroad").cases / T), "infected outside Brazil"],
+    [n(C.app_localities_with_cases), `of the ${n(C.app_localities)} localities had cases in ${C.year}`]]
+    .map(([v, k]) => `<div class="tile"><div class="v">${v}</div><div class="k">${k}</div></div>`).join("");
+  // one stacked bar of the year's cases
+  const svg = $("covBar"), W = Math.min(980, Math.max(600, $("coverage").clientWidth - 60)), H = 40;
+  svg.setAttribute("width", W); svg.setAttribute("height", H); svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  let x0 = 0, g = "";
+  C.cats.forEach(c => { const w = W * c.cases / T;
+    g += `<rect x="${x0}" y="4" width="${Math.max(0, w - 1)}" height="22" fill="${COVCOL[c.cat] || "#e3e3de"}" data-c="${c.cat}"/>`;
+    if (w > 60) g += `<text x="${x0 + 6}" y="19" fill="#fff" style="fill:#fff;font-weight:600">${pc(c.cases / T)}</text>`; x0 += w; });
+  svg.innerHTML = g;
+  svg.querySelectorAll("rect").forEach(el => { const c = cat(el.dataset.c);
+    el.addEventListener("mousemove", e => showTip(e, `<b>${c.label}</b><br>${n(c.cases)} cases (${pc(c.cases / T)})${c.localities ? `<br>${n(c.localities)} localities` : ""}`));
+    el.addEventListener("mouseleave", hideTip); });
+  $("covLegend").innerHTML = C.cats.map(c => `<span><i style="background:${COVCOL[c.cat] || "#e3e3de"}"></i>${c.label}: ${n(c.cases)}</span>`).join("");
+  $("covLegend").style.flexWrap = "wrap";
+  // states
+  $("covStates").querySelector("thead").innerHTML = `<tr><th>State</th><th class="n">Cases</th><th class="n">In the page's localities</th><th></th><th class="n">Registered, no coordinates</th><th class="n">Other</th></tr>`;
+  $("covStates").querySelector("tbody").innerHTML = C.states.map(s =>
+    `<tr><td>${s.name}</td><td class="n">${n(s.cases)}</td><td class="n">${pc(s.app / s.cases)}</td>` +
+    `<td><span class="bar" style="width:${Math.round(120 * s.app / s.cases)}px;background:${COVCOL.app}"></span><span class="bar" style="width:${Math.round(120 * s.no_coords / s.cases)}px;background:${COVCOL.no_coords};border-radius:0 4px 4px 0"></span></td>` +
+    `<td class="n">${pc(s.no_coords / s.cases)}</td><td class="n">${pc((s.cases - s.app - s.no_coords) / s.cases)}</td></tr>`).join("") +
+    `<tr><td colspan="6" class="desc">State of the municipality of infection; cases infected abroad or with no locality recorded are left out (${n(cat("abroad").cases + cat("no_locality").cases)}).</td></tr>`;
+  // size histograms
+  const Z = C.size[covVar], what = covVar === "inh" ? "inhabitants" : "buildings";
+  $("covSizeLede").innerHTML = `The locality registry records each locality's ${what} (<code>${covVar === "inh" ? "NU_HABIT" : "NU_PREDI"}</code>), as last updated by the
+    municipality, so read these as rough sizes. Blue: all ${n(C.app_localities)} localities on the page. Orange: the ${n(nc.localities)} registered localities
+    without coordinates that had cases in ${C.year}. ${covW === "cases" ? `Bars show ${C.year} cases, as a share of each group's cases.` : "Bars show the share of each group's localities."}`;
+  $("covHistLegend").innerHTML = `<span><i style="background:${COVCOL.app}"></i>On the page</span><span><i style="background:${COVCOL.no_coords}"></i>No coordinates (with cases)</span>`;
+  const A = Z.app[covW], B = Z.no_coords[covW], sa = A.reduce((a, b) => a + b, 0), sb = B.reduce((a, b) => a + b, 0);
+  const fa = A.map(v => v / sa), fb = B.map(v => v / sb), nb = Z.bins.length;
+  const hs = $("covHist"), HW = Math.min(900, Math.max(600, $("coverage").clientWidth - 60)), HH = 250, m = { l: 48, r: 12, t: 12, b: 46 };
+  const iw = HW - m.l - m.r, ih = HH - m.t - m.b, ymax = Math.max(...fa, ...fb) * 1.1, bw = iw / nb;
+  const y = v => m.t + ih * (1 - v / ymax);
+  hs.setAttribute("width", HW); hs.setAttribute("height", HH); hs.setAttribute("viewBox", `0 0 ${HW} ${HH}`);
+  let h = "";
+  const ys = ymax > 0.4 ? 0.1 : ymax > 0.2 ? 0.05 : 0.025;
+  for (let v = 0; v <= ymax; v += ys) h += `<line x1="${m.l}" x2="${m.l + iw}" y1="${y(v)}" y2="${y(v)}" stroke="#ececea"/><text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">${Math.round(v * 100)}%</text>`;
+  Z.bins.forEach((lab, b) => {
+    const xb = m.l + b * bw, w = (bw - 6) / 2;
+    [[fa[b], COVCOL.app, 0, A[b]], [fb[b], COVCOL.no_coords, 1, B[b]]].forEach(([v, col, k, raw]) => {
+      const hgt = m.t + ih - y(v);
+      h += `<rect x="${xb + 3 + k * w}" y="${y(v)}" width="${w - 1}" height="${Math.max(0, hgt)}" rx="2" fill="${col}" data-b="${b}" data-k="${k}"/>`; });
+    h += `<text x="${xb + bw / 2}" y="${m.t + ih + 15}" text-anchor="middle">${lab.replace(" / not recorded", "")}</text>`; });
+  h += `<line x1="${m.l}" x2="${m.l + iw}" y1="${m.t + ih}" y2="${m.t + ih}" stroke="#999"/>`;
+  h += `<text x="${m.l + iw / 2}" y="${HH - 6}" text-anchor="middle">${what[0].toUpperCase() + what.slice(1)} (0 = not recorded)</text>`;
+  hs.innerHTML = h;
+  hs.querySelectorAll("rect[data-b]").forEach(el => { const b = +el.dataset.b, k = +el.dataset.k, G = k ? Z.no_coords : Z.app;
+    el.addEventListener("mousemove", e => showTip(e, `<b>${k ? "No coordinates" : "On the page"}: ${Z.bins[b]} ${what}</b><br>${n(G.localities[b])} localities, ${n(G.cases[b])} cases in ${C.year}`));
+    el.addEventListener("mouseleave", hideTip); });
+  const q = (G, lab) => `<tr><td>${lab}</td><td class="n">${n(G.n_recorded)}</td><td class="n">${n(G.median)}</td><td class="n">${n(G.q10)} – ${n(G.q90)}</td><td class="n">${n(G.case_weighted_median)}</td></tr>`;
+  $("covSize").querySelector("thead").innerHTML = `<tr><th>Localities</th><th class="n">With ${what} recorded</th><th class="n">Median</th><th class="n">Middle 80%</th><th class="n" title="Half of the year's cases were in localities at or below this size">Median, weighted by cases</th></tr>`;
+  $("covSize").querySelector("tbody").innerHTML = q(Z.app, "On the page, all") + q(Z.app_with_cases, `On the page, with cases in ${C.year}`) + q(Z.no_coords, `No coordinates, with cases in ${C.year}`);
+  drawCoverageOutlines(C);
+  // kind of place
+  const K = ["Village (Aldeia)", "Mining camp (Garimpo)", "Town neighbourhood (Bairro)", "Other"];
+  const kv = (grp, k) => C.kinds.find(r => r.grp === grp && r.kind === k) || { localities: 0, cases: 0 };
+  const ka = C.kinds.filter(r => r.grp === "app").reduce((a, r) => a + r.cases, 0), kn = C.kinds.filter(r => r.grp === "no_coords").reduce((a, r) => a + r.cases, 0);
+  $("covKinds").querySelector("thead").innerHTML = `<tr><th>Name in the registry</th><th class="n">On the page: localities with cases</th><th class="n">Cases</th><th class="n">No coordinates: localities</th><th class="n">Cases</th><th class="n">Share of the kind's cases without coordinates</th></tr>`;
+  $("covKinds").querySelector("tbody").innerHTML = K.map(k => { const a = kv("app", k), b = kv("no_coords", k);
+    return `<tr><td>${k}</td><td class="n">${n(a.localities)}</td><td class="n">${n(a.cases)} <span class="sub">(${pc(a.cases / ka)})</span></td><td class="n">${n(b.localities)}</td><td class="n">${n(b.cases)} <span class="sub">(${pc(b.cases / kn)})</span></td><td class="n">${pc(b.cases / (a.cases + b.cases))}</td></tr>`; }).join("") +
+    `<tr><td colspan="6" class="desc">Kind read from the start of the locality's name (ALDEIA, BAIRRO) or GARIMPO anywhere in it; most localities have other names, so "Other" mixes all kinds, including unnamed mining sites.</td></tr>`;
+  $("covNote").innerHTML = `<b>Method.</b> Every case in ${C.file} notified in ${C.year}, positive exam, not a cure-verification slide, placed by the
+    municipality and locality of infection (<code>MUN_INFE</code>, <code>LOC_INFE</code>), as in the models. "On the page": the locality is one of the page's
+    ${n(C.app_localities)}. "No coordinates": the locality is in the SIVEP locality registry (<code>LOCAINF</code>) with its longitude or latitude blank or zero,
+    so it could not be given a 2 km circle or satellite inputs. "In the model data, not on this page": localities in the model data without a hold-out
+    prediction. Only these totals are published, no locality rows. Built ${C.created}.`;
+}
+function drawCoverageOutlines(C) {
+  const O = C.outlines;
+  $("covOutWrap").style.display = O ? "" : "none"; if (!O) return;
+  const pc = v => `${(100 * v).toFixed(0)}%`, n = v => Math.round(v).toLocaleString(), km = v => v < 1 ? v.toFixed(2) : v < 10 ? v.toFixed(1) : n(v);
+  const A = O.app, B = O.no_coords;
+  $("covOutLede").innerHTML = `${n(O.polygons)} localities were outlined on satellite imagery (<code>${O.file}</code>); ${n(O.matched)} of them
+    carry a SIVEP locality code, ${n(A.localities)} of them localities on the page, which had ${pc(O.app_cases_share)} of the page's ${C.year} cases.
+    Areas are of the drawn outline, several outlines of one locality merged. The models summarize each locality over a 2 km circle
+    (${O.circle_km2.toFixed(1)} km², dashed line). The localities outlined are a subset, not a sample: mostly in Amazonas and Amapá.`;
+  $("covOutTiles").innerHTML = [
+    [`${km(A.median)} km²`, `median area, localities on the page (middle 80%: ${km(A.q10)} – ${km(A.q90)})`],
+    [`${km(A.case_weighted_median)} km²`, `median weighted by ${C.year} cases: half the cases were in smaller localities`],
+    [pc(A.larger_than_circle), `of the outlines are larger than the 2 km circle`],
+    [pc(A.in_circle_all), `lie entirely inside their locality's circle; ${pc(A.in_circle_none)} miss it altogether`]]
+    .map(([v, k]) => `<div class="tile"><div class="v">${v}</div><div class="k">${k}</div></div>`).join("");
+  $("covOutLegend").innerHTML = `<span><i style="background:${COVCOL.app}"></i>On the page (${n(A.localities)})</span><span><i style="background:${COVCOL.no_coords}"></i>No coordinates (${n(B.localities)})</span>`;
+  const key = covOW === "cases" ? "h_cases" : "h_localities", fa = A[key].map(v => v / Math.max(1, A[key].reduce((a, b) => a + b, 0))),
+    fb = B[key].map(v => v / Math.max(1, B[key].reduce((a, b) => a + b, 0))), nb = O.bins.length;
+  const svg = $("covOut"), W = Math.min(900, Math.max(600, $("coverage").clientWidth - 60)), H = 250, m = { l: 48, r: 12, t: 12, b: 46 };
+  const iw = W - m.l - m.r, ih = H - m.t - m.b, ymax = Math.max(...fa, ...fb) * 1.1, bw = iw / nb, y = v => m.t + ih * (1 - v / ymax);
+  svg.setAttribute("width", W); svg.setAttribute("height", H); svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  let g = "";
+  const ys = ymax > 0.4 ? 0.1 : ymax > 0.2 ? 0.05 : 0.025;
+  for (let v = 0; v <= ymax; v += ys) g += `<line x1="${m.l}" x2="${m.l + iw}" y1="${y(v)}" y2="${y(v)}" stroke="#ececea"/><text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">${Math.round(v * 100)}%</text>`;
+  O.bins.forEach((lab, b) => { const xb = m.l + b * bw, w = (bw - 6) / 2;
+    [[fa[b], COVCOL.app, 0], [fb[b], COVCOL.no_coords, 1]].forEach(([v, col, k]) =>
+      g += `<rect x="${xb + 3 + k * w}" y="${y(v)}" width="${w - 1}" height="${Math.max(0, m.t + ih - y(v))}" rx="2" fill="${col}" data-b="${b}" data-k="${k}"/>`);
+    g += `<text x="${xb + bw / 2}" y="${m.t + ih + 15}" text-anchor="middle">${lab}</text>`; });
+  const xc = m.l + 8 * bw;   // the circle's area is the edge between the "5–12.6" and "12.6–25" bins
+  g += `<line x1="${xc}" x2="${xc}" y1="${m.t}" y2="${m.t + ih}" stroke="#191919" stroke-dasharray="4 3"/><text x="${xc + 5}" y="${m.t + 10}" fill="#191919" style="fill:#191919">2 km circle</text>`;
+  g += `<line x1="${m.l}" x2="${m.l + iw}" y1="${m.t + ih}" y2="${m.t + ih}" stroke="#999"/>`;
+  g += `<text x="${m.l + iw / 2}" y="${H - 6}" text-anchor="middle">Area of the outline (km²)</text>`;
+  svg.innerHTML = g;
+  svg.querySelectorAll("rect[data-b]").forEach(el => { const b = +el.dataset.b, G = +el.dataset.k ? B : A;
+    el.addEventListener("mousemove", e => showTip(e, `<b>${+el.dataset.k ? "No coordinates" : "On the page"}: ${O.bins[b]} km²</b><br>${n(G.h_localities[b])} localities, ${n(G.h_cases[b])} cases in ${C.year}`));
+    el.addEventListener("mouseleave", hideTip); });
+  const r = (G, lab, circ) => `<tr><td>${lab}</td><td class="n">${n(G.localities)}</td><td class="n">${n(G.cases)}</td><td class="n">${km(G.median)}</td><td class="n">${km(G.q10)} – ${km(G.q90)}</td>` +
+    `<td class="n">${G.case_weighted_median == null ? "–" : km(G.case_weighted_median)}</td><td class="n">${pc(G.larger_than_circle)}</td><td class="n">${circ ? pc(G.in_circle_median) : "–"}</td></tr>`;
+  $("covOutTable").querySelector("thead").innerHTML = `<tr><th>Outlined localities</th><th class="n">Localities</th><th class="n">${C.year} cases</th><th class="n">Median km²</th><th class="n">Middle 80%</th>` +
+    `<th class="n">Median, weighted by cases</th><th class="n">Larger than the circle</th><th class="n" title="Share of the outline's area inside the locality's 2 km circle, median over localities">Median share inside the circle</th></tr>`;
+  $("covOutTable").querySelector("tbody").innerHTML = r(A, "On the page", true) + r(B, "No coordinates", false) +
+    O.by_state.map(s => `<tr><td class="desc">&nbsp;&nbsp;on the page, ${s.name}</td><td class="n">${n(s.localities)}</td><td></td><td class="n">${km(s.median)}</td><td colspan="4"></td></tr>`).join("");
+}
+document.querySelectorAll("#covVar button, #covW button, #covOW button").forEach(b => b.onclick = () => {
+  b.parentNode.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
+  if (b.parentNode.id === "covVar") covVar = b.dataset.v; else if (b.parentNode.id === "covOW") covOW = b.dataset.v; else covW = b.dataset.v;
+  drawCoverage(); });
 document.querySelectorAll("#mainTabs button").forEach(b => b.onclick = () => {
   document.querySelectorAll("#mainTabs button").forEach(x => x.classList.toggle("on", x === b));
   const t = b.dataset.tab; document.body.classList.toggle("fx", t !== "map");   // any non-map tab hides the map and panels
-  if (BOTH_MINING && !PUB) $("miningPick").style.display = t === "delay" ? "none" : "";   // delays don't depend on the models
+  if (BOTH_MINING && !PUB) $("miningPick").style.display = t === "delay" || t === "cov" ? "none" : "";   // delays and coverage don't depend on the models
   $("effects").style.display = t === "fx" ? "block" : "none";
   $("delays").style.display = t === "delay" ? "block" : "none";
   $("compare").style.display = t === "cmp" ? "block" : "none";
-  if (t === "fx") drawEffects(); else if (t === "delay") drawDelays(); else if (t === "cmp") drawCompare(); else { map.invalidateSize(); render(); }
-  history.replaceState(null, "", t === "fx" ? "#tab=effects" : t === "delay" ? "#tab=delay" : t === "cmp" ? "#tab=compare" : "#");
+  $("coverage").style.display = t === "cov" ? "block" : "none";
+  if (t === "fx") drawEffects(); else if (t === "cov") drawCoverage(); else if (t === "delay") drawDelays(); else if (t === "cmp") drawCompare(); else { map.invalidateSize(); render(); }
+  history.replaceState(null, "", t === "fx" ? "#tab=effects" : t === "delay" ? "#tab=delay" : t === "cov" ? "#tab=coverage" : t === "cmp" ? "#tab=compare" : "#");
 });
 
 fillYears(); syncMonths(); $("budgetPct").value = "0.01"; setBudget(Math.round(0.01 * scopeN()), true);
@@ -1475,6 +1636,7 @@ if (whyMatch) { const i = L_.id.indexOf(decodeURIComponent(whyMatch[1]));
   if (i >= 0) { map.setView([L_.lat[i], L_.lon[i]], 10); openWhy(i); } }
 if (location.hash === "#tab=effects") document.querySelector('#mainTabs button[data-tab="fx"]').click();
 if (location.hash === "#tab=delay") document.querySelector('#mainTabs button[data-tab="delay"]').click();
+if (location.hash === "#tab=coverage") document.querySelector('#mainTabs button[data-tab="cov"]').click();
 if (location.hash === "#tab=compare") document.querySelector('#mainTabs button[data-tab="cmp"]').click();
 window.addEventListener("resize", () => { if ($("compare").style.display === "block") drawCompare(); });
 // grey notes start folded to one line; click to expand / collapse

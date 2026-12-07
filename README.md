@@ -61,6 +61,7 @@ predicted cases or P(≥ k cases) per month and picks the localities to visit un
 | `app_data.js` | `app/pull_from_cluster.sh` → `app/prepare_app_data.R` | Both models' 2024 predictions and observed cases |
 | `realtime.js` | `app/prepare_realtime_data.R` (after `prepare_app_data.R`), from `NOTI24_SIVEP.csv` | Every input as known on the 10th (cases + nowcast with 2023 delays, previous-year maps, Alerta published by then); cases in each 10th-to-9th visit window, on which the real-time plans are scored |
 | `delays.js` | `app/prepare_delay_data.R`, from the latest raw SIVEP file (`NOTI25_SIVEP.csv`, Zenodo 20706949, CC-BY 4.0) | Reporting delays by state (summaries only) |
+| `coverage.js` | `app/prepare_coverage_data.R`, from `NOTI24_SIVEP.csv`, the locality registry (`LOCAINF.csv`), `locs_sf` and the satellite outlines (`Localidade_29072025`) | Share of the year's cases in the page's localities and why the rest aren't, by state; locality sizes (inhabitants, buildings, outlined area) (summaries only) |
 | `history.js` | `app/prepare_history_data.R [FROM TO]`, from `twokm/merged.csv` | Localities with any case in 2019–2023, for the "Targeted by state" table |
 
 `app/build_public.py` builds the public copy (no counts, masked locations) for the `gh-pages` branch.

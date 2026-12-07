@@ -20,7 +20,7 @@ The local page (app/index.html with app/data/) is left as it is. The copy writte
             the public mining maps to narrow down where a locality is)
   rounded   predictions to 3 significant digits and contributions and real-time changes to 2 decimals, so
             they can't be inverted exactly to recover counts
-  kept      predictions, ranks, input effects, the Compare tab's aggregate scores, state-level reporting delays,
+  kept      predictions, ranks, input effects, the Compare tab's aggregate scores, state-level reporting delays, the Coverage tab's totals (by category, state and size bin),
             for the model runs with the mining inputs only (labels containing "mining"; docs/mining_ablation.md):
             the public page has no switch between the runs without and with mining
 The page notices data/public.js and hides its observed-case charts and columns.
@@ -144,7 +144,7 @@ def main():
     dump(out / "data/realtime_dl_mining.js", head, rd)
 
     # aggregates and maps, as they are
-    for f in ["compare_mining.js", "delays.js", "data_delays.js", "states.js", "munis.js", "areas.js"]:
+    for f in ["compare_mining.js", "delays.js", "data_delays.js", "states.js", "munis.js", "areas.js", "coverage.js"]:
         shutil.copy(src / f, out / "data" / f)
     (out / "data/public.js").write_text(
         "window.PUBLIC_BUILD = " + json.dumps({"created": datetime.now().strftime("%Y-%m-%d %H:%M")}) + ";\n")

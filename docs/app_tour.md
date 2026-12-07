@@ -76,6 +76,19 @@ about 970 times less ground to cover.
 How long cases take to appear in SIVEP-Malaria after notification, by state: why last month's cases are incomplete
 on the 10th, and why the real-time plans use a nowcast.
 
+## Coverage tab
+
+What share of the year's SIVEP cases the page's localities hold: 77.6% of 2024's 141,515 cases. Nearly all the rest (18.7%)
+were infected in localities that are in the SIVEP locality registry but have no coordinates, so they have no 2 km circle or
+satellite inputs; 2.2% were infected abroad. Shares of cases reached on the other tabs are shares of the 77.6%. By state,
+coverage runs from 89% (Amazonas) to 46% (Mato Grosso). The tab also shows how large the localities are (inhabitants and
+buildings from the registry), for those on the page and those without coordinates: the latter are smaller (median 42
+inhabitants vs 65) and include a larger share of mining camps (27% of garimpo cases have no coordinates). Summaries only,
+on both pages. For the 2,053 localities on the page that were outlined on satellite imagery
+(`Localidade_29072025`, mostly Amazonas and Amapá, 26% of the page's 2024 cases), it shows the outlines' areas against
+the models' 2 km circle (12.6 km²): median 1.7 km² (middle 80% 0.11–27), 20% larger than the circle, half lying
+entirely inside it.
+
 ## Privacy
 
 The public page (`app/build_public.py`) has:
