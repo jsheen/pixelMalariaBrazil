@@ -74,7 +74,7 @@
   button.action { width: 100%; margin-top: 10px; padding: 7px; border-radius: 6px; border: 1px solid var(--text-primary);
                   background: var(--text-primary); color: #fff; font: inherit; cursor: pointer; }
   #empty { padding: 40px; }
-  .public .obsc, .public #obsCharts, .public #mnWrap, .public #histNote, .public #calibNote, .public #thHist { display: none !important; }
+  .public .obsc, .public #mnWrap, .public #histNote, .public #thHist { display: none !important; }
   .tabs { display: flex; flex-wrap: wrap; gap: 2px; background: var(--surface-2); border-radius: 8px; padding: 3px; margin: 12px 0 4px; }
   .tabs button { flex: 1 1 auto; min-width: 0; white-space: nowrap; border: 0; background: none; padding: 6px 5px; border-radius: 6px; font: inherit; font-size: 13px; font-weight: 600;
                  color: var(--text-secondary); cursor: pointer; }
@@ -333,6 +333,7 @@
 <script src="data/compare.js"></script>
 <script src="data/areas.js"></script>
 <script src="data/coverage.js"></script>
+<script src="data/public_scores.js"></script>
 <script src="data/public.js"></script>
 <script>
 // Public build (app/build_public.py): no case counts, so the observed-case scores, mining alerts and case history are off.
@@ -350,7 +351,7 @@ const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov
 const SEQ = [1,2,3,4,5,6].map(i => getComputedStyle(document.documentElement).getPropertyValue("--seq-" + i).trim());
 const fmt = (x, d = 1) => x == null || isNaN(x) ? "–" : x >= 100 ? Math.round(x).toLocaleString() : x.toFixed(d);
 const pts = x => isNaN(x) ? "–" : (x >= 0 ? "+" : "−") + Math.abs(100 * x).toFixed(1) + " pts";
-const signed = x => (x >= 0 ? "+" : "−") + Math.abs(Math.round(x)).toLocaleString();
+const signed = x => isNaN(x) ? "–" : (x >= 0 ? "+" : "−") + Math.abs(Math.round(x)).toLocaleString();
 const pct = x => isNaN(x) ? "–" : (100 * x).toFixed(1) + "%";
 const $ = id => document.getElementById(id);
 
@@ -359,7 +360,10 @@ const S = { rt: 10, view: "month", model: 0, year: null, month: 1, metric: "expe
 // (docs/mining_ablation.md). The switch shows one pair at a time; the public page has only the pair with mining.
 const isMining = m => /mining/i.test(m.label), isDL = m => /transformer/i.test(m.label);
 const BOTH_MINING = D.models.some(isMining) && D.models.some(m => !isMining(m));
-S.mining = D.models.some(isMining) && (PUB || !BOTH_MINING);
+// both pages show only the runs with the mining inputs (the runs without stay in app_data.js for the record; set
+// MINING_SWITCH = true to bring back the private page's switch between the two pairs)
+const MINING_SWITCH = false;
+S.mining = D.models.some(isMining) && (PUB || !BOTH_MINING || !MINING_SWITCH);
 const pairModels = () => D.models.map((m, i) => i).filter(i => isMining(D.models[i]) === S.mining);
 S.model = pairModels()[0] ?? 0;
 // per-run page files: each names the run (label) it belongs to
@@ -659,17 +663,14 @@ function render() {
   // summary tiles
   const sum = (js, a) => js.reduce((t, j) => t + (a[j] ?? 0), 0);
   const allM = P.cand.filter(j => j % 12 === mi);
-  const hasObs = y.cases.some(v => v != null);
-  const obsM = sum(P.chosen[mi], y.cases), obsAll = sum(allM, y.cases);
-  const obsB = sum(P.baseline[mi], y.cases), obsO = sum(P.oracle[mi], y.cases);
+  const rows = scoreRows(P, y), hasObs = !!rows, Rm = rows ? rows[mi] : {};
+  const obsM = Rm.chosen ?? 0, obsAll = Rm.tot ?? 0, obsB = Rm.baseline ?? 0, obsO = Rm.oracle ?? 0;
   const yr = { obs: 0, obsAll: 0, base: 0, orac: 0, visits: 0, raw: 0 };
   const skip = m => false;
   for (let m = 0; m < 12; m++) { if (skip(m)) continue;
-    yr.visits += P.chosen[m].length; yr.obs += sum(P.chosen[m], y.cases);
-    yr.base += sum(P.baseline[m], y.cases); yr.orac += sum(P.oracle[m], y.cases);
-    if (P.chosenRaw) yr.raw += sum(P.chosenRaw[m], y.cases);
+    yr.visits += P.chosen[m].length;
+    if (rows) { const r = rows[m]; yr.obs += r.chosen; yr.base += r.baseline; yr.orac += r.oracle; yr.obsAll += r.tot; if (r.chosenRaw != null) yr.raw += r.chosenRaw; }
   }
-  for (const j of P.cand) if (!skip(j % 12)) yr.obsAll += y.cases[j] ?? 0;
   const isYr = S.view === "year";
   $("sumTitle").textContent = `Plan · ${isYr ? "all of " + S.year : (windowed() ? "visits " + winLab(mi) + ", " + S.year : MONTHS[mi] + " " + S.year)}${S.state ? " · " + S.state : ""}`;
   const tile = (v, k, cls = "") => `<div class="tile ${cls}"><div class="v">${v}</div><div class="k">${k}</div></div>`;
@@ -677,14 +678,14 @@ function render() {
     ? { visits: yr.visits, of: `visits over the year (${P.chosen[mi].length.toLocaleString()} a month${skip(0) ? ", February–December" : ""})`,
         obs: yr.obs, all: yr.obsAll, base: yr.base, orac: yr.orac, raw: yr.raw, when: skip(0) ? "February–December" : "over the year" }
     : { visits: P.chosen[mi].length, of: `visits: ${pct(P.chosen[mi].length / allM.length)} of ${allM.length.toLocaleString()} localities`,
-        obs: obsM, all: obsAll, base: obsB, orac: obsO, raw: P.chosenRaw ? sum(P.chosenRaw[mi], y.cases) : null, when: windowed() ? "in this window" : "this month" };
+        obs: obsM, all: obsAll, base: obsB, orac: obsO, raw: P.chosenRaw ? Rm.chosenRaw ?? null : null, when: windowed() ? "in this window" : "this month" };
   const AR = searchArea(isYr ? null : mi);
   $("tiles").innerHTML =
     tile(V.visits.toLocaleString(), V.of, "wide") +
     (AR ? tile(`${(100 * AR.share).toFixed(AR.share < 0.01 ? 2 : 1)}%`,
       `of the area of the ${AR.nMun.toLocaleString()} municipalit${AR.nMun === 1 ? "y" : "ies"} visited${isYr ? " (per month, averaged over the year)" : ""}: at most ${Math.round(AR.km2).toLocaleString()} km² of 2 km circles, ` +
       `vs ${Math.round(AR.munKm2).toLocaleString()} km² if teams searched the whole municipalities (${Math.round(1 / AR.share).toLocaleString()}× more). <a href="#" onclick="document.querySelector('#mainTabs button[data-tab=cmp]').click();setTimeout(()=>$('areaWrap').scrollIntoView(),50);return false">Distribution</a>`, "wide") : "") +
-    (hasObs ? `<div class="tile wide"><div class="k" style="margin-bottom:6px">Share of observed cases reached ${V.when} (${V.all.toLocaleString()} cases)</div><div class="cmp3" style="grid-template-columns:repeat(${P.chosenRaw ? 4 : 3},1fr)">` +
+    (hasObs ? `<div class="tile wide"><div class="k" style="margin-bottom:6px">Share of observed cases reached ${V.when} (${Math.round(V.all).toLocaleString()} cases)${PUB ? `, ${pubScoreNote()}` : ""}</div><div class="cmp3" style="grid-template-columns:repeat(${P.chosenRaw ? 4 : 3},1fr)">` +
               [[modelLab(), V.obs, colModel()], ...(P.chosenRaw ? [[rawLab, V.raw, getVar("--series-1")]] : []),
                [baseLab(), V.base, getVar("--baseline")], ["Best possible", V.orac, "#191919"]]
                 .map(([lab, v, col]) => `<div><div class="v">${pct(v / V.all)}</div><div class="k">${lab}</div>` +
@@ -700,8 +701,10 @@ function render() {
   document.querySelectorAll("#viewTabs button").forEach(b => b.classList.toggle("on", b.dataset.v === S.view));
 
   const ins = !!(model().insample || {})[S.year];
+  $("calibNote").style.display = "none";
   if (hasObs) {
-    let te = 0, to = 0; for (const j of P.cand) { te += exp[j]; to += yearData().cases[j] ?? 0; }
+    let te = 0, to = 0; for (const j of P.cand) { te += exp[j]; if (!PUB) to += yearData().cases[j] ?? 0; }
+    if (PUB) to = pubScores().obs_year;
     $("calibNote").style.display = "block";
     $("calibNote").innerHTML = `Calibration: this model predicts <b>${pct(te / to)}</b> of the cases observed in ${S.year} (${fmt(te)} vs ${to.toLocaleString()}). ` +
       `It spreads risk too evenly (the zero-probability is one constant), so read expected cases and probabilities as a ranking, not as forecast counts.`;
@@ -709,8 +712,9 @@ function render() {
   $("insampleNote").style.display = ins ? "block" : "none";
   $("chartTitle").textContent = `Observed cases reached, by ${windowed() ? "planning window (10th to 9th)" : "month"}${ins ? " (in-sample)" : " (hold-out)"}`;
   [...$("monthSel").options].forEach((o, k) => o.textContent = windowed() ? `${FULL[k]} 10 – ${FULL[(k + 1) % 12]} 9` : FULL[k]);
-  drawChart(P, y, sum, hasObs);
-  drawWaste(P, y, hasObs);
+  $("obsCharts").style.display = PUB && !hasObs ? "none" : "";
+  drawChart(P, rows);
+  drawWaste(P, rows);
 
   // per-state table: localities targeted this month, out of that state's localities
   styleStates();
@@ -814,6 +818,94 @@ function drawArea() {
     `<td class="n">${pc(q(v, 0.1))} – ${pc(q(v, 0.9))}</td><td class="n">${times(q(v, 0.5))}</td></tr>`).join("") +
     `<tr><td colspan="5" class="desc">Circles near a municipal border can spill into the next one, and a plan's circles can overlap, so the plan figures are upper bounds.</td></tr>`;
 }
+// ---------- scores of a plan, per month ----------
+// For each month: observed cases reached by each rule (chosen = the model, chosenRaw = the model without nowcast,
+// baseline = last month's highest, oracle = best possible), the month's total, and visits with 0 observed cases.
+// Private page: from each locality's cases. Public page: the same totals, precomputed by app/build_public.py from
+// this page (#export-public-scores) at the fixed budgets only, all states, ranked by expected cases, shares rounded
+// to 0.1%: per-locality counts can't be read back by comparing budgets or states (data/public_scores.js).
+const STRATS = ["chosen", "chosenRaw", "baseline", "oracle"];
+function scoreRows(P, y) {
+  if (PUB) return pubRows();
+  if (!y.cases.some(v => v != null)) return null;
+  const sum = (js, a) => js.reduce((t, j) => t + (a[j] ?? 0), 0), byM = Array.from({ length: 12 }, () => []);
+  for (const j of P.cand) byM[j % 12].push(j);
+  return MONTHS.map((_, m) => {
+    const r = { m, n: P.chosen[m].length, tot: sum(byM[m], y.cases), w: {} };
+    for (const k of STRATS) { const js = P[k] && P[k][m]; if (!js) continue;
+      r[k] = sum(js, y.cases); let w = 0, n = 0;
+      for (const j of js) { const c = y.cases[j]; if (c == null) continue; n++; if (c === 0) w++; }
+      r.w[k] = { w, n }; }
+    return r; });
+}
+// the published grid point for the current settings: { rec, k } or { why }
+function pubScores() {
+  const PS = window.PUBLIC_SCORES;
+  if (!PS) return { why: "none" };
+  if (S.state) return { why: "state" };
+  if (S.metric !== "expected") return { why: "metric" };
+  const k = PS.budgets.findIndex(p => Math.round(p * N) === S.budget);
+  if (k < 0) return { why: "budget" };
+  const run = PS.runs[model().label] && PS.runs[model().label][S.year], rec = run && run.rt[S.rt];
+  return rec ? { rec: rec[k], k, obs_year: run.obs_year, p: PS.budgets[k] } : { why: "none" };
+}
+function pubRows() {
+  const { rec } = pubScores(); if (!rec) return null;
+  return rec.map((x, m) => { const r = { m, n: x.n, tot: x.tot, w: {} };
+    for (const k of STRATS) if (x.s[k] != null) { r[k] = x.s[k] * x.tot; r.w[k] = { w: x.w[k][0], n: x.w[k][1] }; }
+      else if (k in x.s) { r[k] = NaN; r.w[k] = { w: NaN, n: NaN }; }   // withheld by the safety check: shown as "–"
+    return r; });
+}
+const pubScoreNote = () => { const p = pubScores().p; return p ? `scored for ${+(100 * p).toFixed(2)}% of localities, all states` : ""; };
+// Safety check of the export: target lists the public page can rebuild (each model run's plan, with and without the
+// nowcast, at every budget) are scored on the same cases in a month, so two lists that differ by a few localities
+// would give away those localities' cases. Any score whose list differs from an already published one by fewer
+// than MIN_GROUP localities is withheld (null): the page shows "–" there. Lists that are equal give the same number.
+const MIN_GROUP = 30;
+function exportPublicScores() {
+  const keep = { ...S }, out = { budgets: PCTS.slice(), n_localities: N, min_group: MIN_GROUP, withheld: 0, checked: 0, runs: {} };
+  const pub = D.models.map((m, i) => [i, m]).filter(([, m]) => isMining(m));   // the public page has only the runs with mining
+  const years = [...new Set(pub.flatMap(([, m]) => Object.keys(m.years)))];
+  for (const yrK of years) {
+    const rts = [0, ...(RT && String(RT.year) === String(yrK) ? RT.days : [])];
+    for (const rt of rts) {
+      const lists = Array.from({ length: 12 }, () => []);   // per month: published lists, in priority order
+      const recs = [];
+      for (const [mIdx, m] of pub) {
+        if (!m.years[yrK] || (rt && !rtKind(m))) continue;
+        Object.assign(S, { model: mIdx, year: yrK, state: "", metric: "expected", rt: 0 });
+        const run = ((out.runs[m.label] ||= {})[yrK] ||= { obs_year: 0, rt: {} });
+        if (!rt) { const P0 = plan(); run.obs_year = 0; for (const j of P0.cand) run.obs_year += yearData().cases[j] ?? 0; }
+        S.rt = rt;
+        run.rt[rt] = PCTS.map(p => {
+          S.budget = Math.round(p * N);
+          const P = plan(), rows = scoreRows(P, { cases: obsCases() });
+          return rows.map((r, mo) => {
+            const x = { n: r.n, tot: r.tot,
+              s: Object.fromEntries(STRATS.filter(k => r[k] != null).map(k => [k, r.tot ? Math.round(1000 * r[k] / r.tot) / 1000 : 0])),
+              w: Object.fromEntries(STRATS.filter(k => r.w[k]).map(k => [k, [r.w[k].w, r.w[k].n]])) };
+            for (const k of ["chosen", "chosenRaw"]) if (P[k]) recs.push({ mo, x, k, set: new Set(P[k][mo]), pri: k === "chosen" ? 0 : 1 });
+            return x; });
+        });
+      }
+      // check in priority order: every run's main plan first, then the plans without nowcast
+      recs.sort((a, b) => a.pri - b.pri);
+      for (const r of recs) {
+        let ok = true;
+        for (const q of lists[r.mo]) {
+          let d = 0; for (const j of r.set) if (!q.has(j)) d++;
+          for (const j of q) if (!r.set.has(j)) d++;
+          out.checked++;
+          if (d > 0 && d < MIN_GROUP) { ok = false; break; }
+        }
+        if (ok) lists[r.mo].push(r.set);
+        else { r.x.s[r.k] = null; r.x.w[r.k] = null; out.withheld++; }
+      }
+    }
+  }
+  Object.assign(S, keep);
+  return out;
+}
 // public build: how plans did in the hold-out, from the Compare tab's aggregate scores (no locality counts)
 function publicScoreTile() {
   const C = compareData(), M = C && C.modes && (rtInputs().live ? C.modes.realtime : C.modes.hindsight);
@@ -821,17 +913,15 @@ function publicScoreTile() {
   const sh = M && M.share[rule];
   const pctB = S.budget / N, k = sh ? sh.budget.reduce((b, v, i) => Math.abs(Math.log(v / pctB)) < Math.abs(Math.log(sh.budget[b] / pctB)) ? i : b, 0) : -1;
   return `<div class="tile wide"><div class="k">${sh ? `In the ${C.year} hold-out (all states), plans visiting ${+(100 * sh.budget[k]).toFixed(1)}% of localities each month reached <b>${pct(sh.est[k])}</b> of the year's cases (95% CI ${pct(sh.lo[k])}–${pct(sh.hi[k])}). ` : ""}` +
-    `Observed case counts aren't published in this version of the page, so plans aren't scored here: the <a href="#tab=compare" onclick="document.querySelector('#mainTabs button[data-tab=cmp]').click();return false">Compare tab</a> has each model's scores.</div></div>`;
+    `${{ state: "Scores are published for all states together only, so plans restricted to one state aren't scored here. ",
+        metric: "Scores are published for plans ranked by expected cases only. ",
+        budget: "Scores are published only for the budgets in the \u201cShare of localities\u201d list. " }[pubScores().why] || "Observed case counts aren't published in this version of the page, so plans aren't scored here. "}The <a href="#tab=compare" onclick="document.querySelector('#mainTabs button[data-tab=cmp]').click();return false">Compare tab</a> has each model's scores.</div></div>`;
 }
-function drawChart(P, y, sum, hasObs) {
+function drawChart(P, sr) {
   const svg = $("chart"), W = 398, H = 186, ml = 34, mb = 36, mt = 8, iw = W - ml - 4, ih = H - mt - mb;
-  if (!hasObs) { svg.innerHTML = `<text x="8" y="20" font-size="12" fill="#666">No observed cases in this run.</text>`; return; }
-  const rows = [];
-  for (let m = 0; m < 12; m++) {
-    const all = P.cand.filter(j => j % 12 === m), tot = sum(all, y.cases) || NaN;
-    rows.push({ m, plan: sum(P.chosen[m], y.cases) / tot, base: sum(P.baseline[m], y.cases) / tot, n: P.chosen[m].length, tot,
-                raw: P.chosenRaw ? sum(P.chosenRaw[m], y.cases) / tot : NaN });
-  }
+  if (!sr) { svg.innerHTML = `<text x="8" y="20" font-size="12" fill="#666">No observed cases in this run.</text>`; return; }
+  const rows = sr.map(r => { const tot = r.tot || NaN;
+    return { m: r.m, plan: r.chosen / tot, base: r.baseline / tot, n: r.n, tot, raw: P.chosenRaw && r.chosenRaw != null ? r.chosenRaw / tot : NaN }; });
   const live = !!P.chosenRaw, months = rows;
   const nb = live ? 3 : 2, nM = months.length;
   const max = Math.max(0.1, ...months.flatMap(r => [r.plan, r.base, r.raw]).filter(v => !isNaN(v)));
@@ -860,21 +950,20 @@ function drawChart(P, y, sum, hasObs) {
   svg.querySelectorAll("rect[data-m]").forEach(el => {
     const r = rows[+el.dataset.m];
     el.addEventListener("mousemove", e => showTip(e, `<b>${winLab(r.m)}, ${S.year}</b> · ${r.n} visits` +
-      `<br>${modelLab()}: ${pct(r.plan)}` + (live ? `<br>${rawLab}: ${pct(r.raw)}` : "") + `<br>${baseLab()}: ${pct(r.base)}<br>Difference: ${pts(r.plan - r.base)}<br>Observed cases: ${isNaN(r.tot) ? "0" : r.tot.toLocaleString()}`));
+      `<br>${modelLab()}: ${pct(r.plan)}` + (live ? `<br>${rawLab}: ${pct(r.raw)}` : "") + `<br>${baseLab()}: ${pct(r.base)}<br>Difference: ${pts(r.plan - r.base)}<br>Observed cases: ${isNaN(r.tot) ? "0" : Math.round(r.tot).toLocaleString()}`));
     el.addEventListener("mouseleave", hideTip);
     el.addEventListener("click", () => { S.month = r.m + 1; syncMonths(); render(); });
   });
 }
 // wasted visits: targeted localities with 0 observed cases in the month (or planning window)
-function drawWaste(P, y, hasObs) {
+function drawWaste(P, sr) {
   const svg = $("waste"), W = 398, H = 170, ml = 34, mb = 22, mt = 8, iw = W - ml - 4, ih = H - mt - mb;
   $("wasteTitle").textContent = `Wasted visits (0 observed cases), by ${windowed() ? "planning window" : "month"}`;
-  if (!hasObs) { svg.innerHTML = `<text x="8" y="20" font-size="12" fill="#666">No observed cases in this run.</text>`; $("wasteNote").textContent = ""; return; }
+  if (!sr) { svg.innerHTML = `<text x="8" y="20" font-size="12" fill="#666">No observed cases in this run.</text>`; $("wasteNote").textContent = ""; return; }
   const live = !!P.chosenRaw;
   const strat = [[modelLab(), "chosen", colModel()], ...(live ? [[rawLab, "chosenRaw", getVar("--series-1")]] : []),
                  [baseLab(), "baseline", getVar("--baseline")], ["Best possible", "oracle", "#191919"]];
-  const waste = js => { let w = 0, n = 0; for (const j of js) { const c = y.cases[j]; if (c == null) continue; n++; if (c === 0) w++; } return { w, n }; };
-  const rows = MONTHS.map((_, m) => ({ m, v: strat.map(([, key]) => waste(P[key][m])) }));
+  const rows = sr.map(r => ({ m: r.m, v: strat.map(([, key]) => r.w[key] || { w: 0, n: 0 }) }));
   const share = o => o.n ? o.w / o.n : NaN;
   const top = Math.max(0.05, Math.ceil(Math.max(...rows.flatMap(r => r.v.map(share)).filter(v => !isNaN(v)), 0) * 20) / 20);
   const sy = v => mt + ih - (v / top) * ih, bw = iw / 12, nb = strat.length;
@@ -898,7 +987,7 @@ function drawWaste(P, y, hasObs) {
   svg.querySelectorAll("rect[data-m]").forEach(el => {
     const r = rows[+el.dataset.m];
     el.addEventListener("mousemove", e => showTip(e, `<b>${winLab(r.m)}, ${S.year}</b> · visits with 0 observed cases` +
-      r.v.map((o, b) => `<br>${strat[b][0]}: ${o.w.toLocaleString()} of ${o.n.toLocaleString()} (${pct(share(o))})`).join("")));
+      r.v.map((o, b) => `<br>${strat[b][0]}: ${isNaN(o.w) ? "– (withheld)" : `${o.w.toLocaleString()} of ${o.n.toLocaleString()} (${pct(share(o))})`}`).join("")));
     el.addEventListener("mouseleave", hideTip);
     el.addEventListener("click", () => { S.month = r.m + 1; syncMonths(); render(); });
   });
@@ -906,8 +995,9 @@ function drawWaste(P, y, hasObs) {
   const ms = S.view === "year" ? rows : [rows[S.month - 1]];
   const tot = strat.map((_, b) => ms.reduce((a, r) => ({ w: a.w + r.v[b].w, n: a.n + r.v[b].n }), { w: 0, n: 0 }));
   $("wasteNote").innerHTML = `${S.view === "year" ? "Over the year" : winLab(S.month - 1)}: ` +
-    strat.map(([lab], b) => `${lab.toLowerCase()} <b>${tot[b].w.toLocaleString()}</b> (${pct(share(tot[b]))})`).join(" · ") +
-    `. Best possible is above 0 only when there are more visits than localities with cases.`;
+    strat.map(([lab], b) => `${lab.toLowerCase()} <b>${isNaN(tot[b].w) ? "–" : tot[b].w.toLocaleString()}</b> (${pct(share(tot[b]))})`).join(" · ") +
+    `. Best possible is above 0 only when there are more visits than localities with cases.` +
+    (PUB ? ` – = withheld: on this page, a score is left out where its target list differs from another published one by fewer than ${window.PUBLIC_SCORES ? PUBLIC_SCORES.min_group : 30} localities, so no locality's cases can be worked out.` : "");
 }
 function getVar(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
 
@@ -933,7 +1023,7 @@ function fillModels() {
   $("model").value = S.model;
 }
 if (D.models.length < 2) $("modelPick").innerHTML = `<div class="sub" style="margin-top:6px">${D.models[0].label}</div>`; else fillModels();
-if (BOTH_MINING && !PUB) {
+if (BOTH_MINING && !PUB && MINING_SWITCH) {
   $("miningPick").style.display = "";
   const note = () => $("miningNote").textContent = S.mining
     ? "INLA and the transformer with distance-weighted mining inputs: garimpo (previous year's map) and new illegal-mining clearings (Alerta, past 12 months; in real time, those published by the 10th)."
@@ -1623,7 +1713,7 @@ document.querySelectorAll("#covVar button, #covW button, #covOW button").forEach
 document.querySelectorAll("#mainTabs button").forEach(b => b.onclick = () => {
   document.querySelectorAll("#mainTabs button").forEach(x => x.classList.toggle("on", x === b));
   const t = b.dataset.tab; document.body.classList.toggle("fx", t !== "map");   // any non-map tab hides the map and panels
-  if (BOTH_MINING && !PUB) $("miningPick").style.display = t === "delay" || t === "cov" ? "none" : "";   // delays and coverage don't depend on the models
+  if (BOTH_MINING && !PUB && MINING_SWITCH) $("miningPick").style.display = t === "delay" || t === "cov" ? "none" : "";   // delays and coverage don't depend on the models
   $("effects").style.display = t === "fx" ? "block" : "none";
   $("delays").style.display = t === "delay" ? "block" : "none";
   $("compare").style.display = t === "cmp" ? "block" : "none";
@@ -1633,6 +1723,10 @@ document.querySelectorAll("#mainTabs button").forEach(b => b.onclick = () => {
 });
 
 fillYears(); syncMonths(); $("budgetPct").value = "0.01"; setBudget(Math.round(0.01 * scopeN()), true);
+if (!PUB && location.hash === "#export-public-scores") {   // for app/build_public.py (headless Chrome --dump-dom)
+  const pre = document.createElement("pre"); pre.id = "publicScoresOut"; pre.textContent = JSON.stringify(exportPublicScores());
+  document.body.appendChild(pre);
+}
 const whyMatch = location.hash.match(/^#why=(.+)$/);
 if (whyMatch) { const i = L_.id.indexOf(decodeURIComponent(whyMatch[1]));
   if (i >= 0) { map.setView([L_.lat[i], L_.lon[i]], 10); openWhy(i); } }
