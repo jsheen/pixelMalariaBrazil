@@ -544,6 +544,8 @@ function bufferPx(lat) { return D.buffer_km * 1000 / (40075016.686 * Math.cos(la
 function resize() {
   for (const c of markers) c.setRadius(Math.max(2.5, bufferPx(L_.lat[c._i])));
   targetLayer.eachLayer(c => c.setRadius(Math.max(5, bufferPx(L_.lat[c._i]) + 2)));
+  // mining rings sit just outside where the target ring is or would be: target radius + 4 / 7 / 10 px
+  mineLayer.eachLayer(c => c.setRadius(Math.max(5, bufferPx(L_.lat[c._i]) + 2) + c._off));
 }
 map.on("zoomend", resize);
 
@@ -623,7 +625,7 @@ function render() {
       dashArray: ill ? null : "3 3", fill: false });
     c.on("mouseover", e => showTip(e.originalEvent, `<b>${locName(i)}</b> · ${L_.state[i]}<br>${ill ? "Illegal mining (garimpo)" : "Legal mining"}: ` +
       `${MINING.n[k]} alert${MINING.n[k] > 1 ? "s" : ""}, ${MINING.ha[k]} ha (whole alert area) detected ${MONTHS[S.month - 1]} ${S.year}<br>First published ${MINING.pub[k]}`));
-    c.on("mouseout", hideTip); c.on("click", () => openWhy(i)); c.addTo(mineLayer);
+    c._i = i; c._off = 4; c.on("mouseout", hideTip); c.on("click", () => openWhy(i)); c.addTo(mineLayer);
   });
   // past year, behind this month's circles: illegal Alerta clearings detected t-12 .. t-1 (dotted ring) and
   // garimpo (exposed or revegetated) on the previous year's MapBiomas map (brown ring)
@@ -631,7 +633,7 @@ function render() {
     const t = +S.year * 12 + S.month, past = {};
     MINING.i.forEach((i, k) => { const d = t - (MINING.y[k] * 12 + MINING.m[k]);
       if (MINING.ill[k] === 1 && d >= 1 && d <= 12 && inState(i)) { const p = past[i] ||= [0, 0]; p[0] += MINING.n[k]; p[1] += MINING.ha[k]; } });
-    const ring = (i, r, o, tip) => { const c = L.circleMarker([L_.lat[i], L_.lon[i]], { renderer: tRenderer, radius: r, fill: false, ...o });
+    const ring = (i, r, o, tip) => { const c = L.circleMarker([L_.lat[i], L_.lon[i]], { renderer: tRenderer, radius: r, fill: false, ...o }); c._i = i; c._off = r - 5;
       c.on("mouseover", e => showTip(e.originalEvent, `<b>${locName(i)}</b> · ${L_.state[i]}<br>${tip}`)); c.on("mouseout", hideTip); c.on("click", () => openWhy(i)); c.addTo(mineLayer); };
     for (const [i, [n, ha]] of Object.entries(past)) ring(+i, 12, { color: MINE, weight: 1.5, dashArray: "1 3" },
       `Illegal mining, past 12 months: ${n} alert${n > 1 ? "s" : ""}, ${Math.round(ha * 10) / 10} ha (whole alert area) detected in the 12 months before ${MONTHS[S.month - 1]} ${S.year}`);
