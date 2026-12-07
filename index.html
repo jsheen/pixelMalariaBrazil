@@ -1576,8 +1576,10 @@ function drawCoverageOutlines(C) {
   $("covOutWrap").style.display = O ? "" : "none"; if (!O) return;
   const pc = v => `${(100 * v).toFixed(0)}%`, n = v => Math.round(v).toLocaleString(), km = v => v < 1 ? v.toFixed(2) : v < 10 ? v.toFixed(1) : n(v);
   const A = O.app, B = O.no_coords;
-  $("covOutLede").innerHTML = `${n(O.polygons)} localities were outlined on satellite imagery (<code>${O.file}</code>); ${n(O.matched)} of them
-    carry a SIVEP locality code, ${n(A.localities)} of them localities on the page, which had ${pc(O.app_cases_share)} of the page's ${C.year} cases.
+  $("covOutLede").innerHTML = `<b>Not every locality has been mapped yet.</b> So far ${n(O.polygons)} localities have been outlined on satellite imagery
+    (<code>${O.file}</code>), against the ${n(C.app_localities)} on the page. ${n(O.polygons - O.no_code)} of the outlines carry a SIVEP locality code, and
+    ${n(A.localities)} of those (${pc(A.localities / C.app_localities)} of the page's localities) can be linked to a locality on the page.
+    Those localities had ${pc(O.app_cases_share)} of the page's ${C.year} cases.
     Areas are of the drawn outline, several outlines of one locality merged. The models summarize each locality over a 2 km circle
     (${O.circle_km2.toFixed(1)} km², dashed line). The localities outlined are a subset, not a sample: mostly in Amazonas and Amapá.`;
   $("covOutTiles").innerHTML = [
