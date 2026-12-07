@@ -189,8 +189,9 @@ In real time the 12-month Alerta input averages 84% of its hold-out value (1.20 
   the hold-out and the real-time plans; also for localities near mining and for Pará and Roraima.
 - **Effects:** INLA's two rate ratios, and the transformer's mining inputs on the Effects tab (which distances
   matter).
-- **On the page:** a "Mining in the models" switch shows either pair: without mining (mining clearings shown on the
-  map only) or with mining. The public page shows only the pair with mining, and no mining clearings.
+- **On the page:** both pages show only the pair with mining (since 7 December 2026); the public page also shows no
+  mining clearings. The private page's "Mining in the models" switch between the pairs is off (`MINING_SWITCH` in
+  `app/index.html`).
 
 A null result would mean case history already captures the mining signal at a one-month horizon.
 
@@ -263,8 +264,7 @@ predicts about half the observed total.
 1.43 ha), yet the gains near mining hold up, so the publication lag costs little here.
 
 So case history already carries most of the mining signal at a one-month horizon, but mining sharpens the targeting
-where mining is, and it fixes the transformer's underprediction. The page's "Mining in the models" switch shows both
-pairs; the public page shows the pair with mining.
+where mining is, and it fixes the transformer's underprediction. Both pages show the pair with mining.
 
 ## Limitations
 

@@ -5,7 +5,8 @@ model's predictions for every locality and month of the 2024 hold-out year (both
 the mining inputs of [mining_ablation.md](mining_ablation.md)), with
 no case counts, localities as random codes and map points displaced at random ([Privacy](#privacy)). The full page,
 with observed counts and true locations, runs only on the project's own machine (`app/index.html` with `app/data/`).
-It also has a "Mining in the models" switch, to compare against both models without the mining inputs.
+Both pages show only the models with the mining inputs (the runs without mining stay in the data; `MINING_SWITCH` in
+`app/index.html` brings back the private page's switch between the two).
 
 ## Targeting tab
 
@@ -93,7 +94,12 @@ entirely inside it.
 
 The public page (`app/build_public.py`) has:
 - **No case counts:** no observed counts per locality and month, no counts entered by the 10th, no nowcast and no
-  case history. Plans are scored only in aggregate, in the Compare tab.
+  case history. Plans are scored only in aggregate: in the Compare tab, and on the Targeting tab (share of cases
+  reached, by month, wasted visits, calibration) as totals precomputed at the 12 fixed budgets (0.25–50% of
+  localities, at least 38 a month), all states, ranked by expected cases, shares rounded to 0.1%. Any score whose
+  target list differs from another published list (another budget, model run, or the plan without nowcast) by fewer
+  than 30 localities is withheld, so comparing two scores never isolates a few localities. No per-state or
+  per-locality scores.
 - **Localities as random codes;** the mapping back to SIVEP localities stays with the data.
 - **Map points displaced at random** (adaptive geomasking): each point moves by up to the distance to its
   20th-nearest locality (1–25 km), staying in its municipality, so isolated villages move further; isolated villages

@@ -21,6 +21,7 @@ also drops case counts and displaces points at random, from a secret key kept wi
 | [docs/app_tour.md](docs/app_tour.md) | Screenshot tour of the targeting page (public version), and how the public copy protects localities |
 | [docs/known_at_the_time.md](docs/known_at_the_time.md) | What is known on each plan date (the 10th): the publication lag of MapBiomas Alerta deforestation and mining, fitting vs real-time plans, two training/real-time mismatches and how much they matter, why Alerta is not nowcast |
 | [docs/mining_ablation.md](docs/mining_ablation.md) | Adding mining to both models: data, how the distance-weighted features are built, the new variables, timing, the runs and how they are compared |
+| [docs/buffer_radius.md](docs/buffer_radius.md) | How much of each locality the 2 km circle holds (satellite outlines), and the steps for a possible 7 km build from the existing exports |
 | [pipeline/README.md](pipeline/README.md) | Real-time data pipeline: Earth Engine pulls, mining inputs, SIVEP cases and nowcast, next month's model data |
 | [dl/README.md](dl/README.md) | The transformer: inputs, training, hold-out and real-time predictions |
 

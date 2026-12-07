@@ -20,12 +20,18 @@ The local page (app/index.html with app/data/) is left as it is. The copy writte
             the public mining maps to narrow down where a locality is)
   rounded   predictions to 3 significant digits and contributions and real-time changes to 2 decimals, so
             they can't be inverted exactly to recover counts
+  scored    plans on the hold-out (cases reached by month, wasted visits, calibration) as totals only: computed by
+            the local page itself (#export-public-scores, run in headless Chrome) at the fixed budgets of its
+            "Share of localities" list (0.25%-50%, at least 38 localities a month), all states, ranked by expected
+            cases, shares rounded to 0.1%; a score is withheld where its target list differs from another published
+            list by fewer than 30 localities (data/public_scores.js). No per-state or per-locality scores
   kept      predictions, ranks, input effects, the Compare tab's aggregate scores, state-level reporting delays, the Coverage tab's totals (by category, state and size bin),
             for the model runs with the mining inputs only (labels containing "mining"; docs/mining_ablation.md):
             the public page has no switch between the runs without and with mining
 The page notices data/public.js and hides its observed-case charts and columns.
 """
 import argparse
+import os
 import json
 import math
 import shutil
@@ -58,6 +64,42 @@ def sig(v, n=3):
 
 def rnd(a, d=2):
     return [None if v is None else round(v, d) for v in a]
+
+
+CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+
+
+def write_public_scores(out):
+    """Hold-out scores of the plans, as totals (see the docstring), from the local page in headless Chrome."""
+    import functools, html, http.server, re, subprocess, threading
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+    handler = functools.partial(Quiet, directory=str(APP))
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        dom = subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--virtual-time-budget=120000", "--dump-dom",
+                              f"http://127.0.0.1:{srv.server_port}/index.html#export-public-scores"],
+                             capture_output=True, text=True, timeout=600).stdout
+    finally:
+        srv.shutdown()
+    m = re.search(r'<pre id="publicScoresOut">(.*?)</pre>', dom, re.S)
+    if not m:
+        raise SystemExit("No scores from the page's export (#export-public-scores): check Chrome (set CHROME=...)")
+    ps = json.loads(html.unescape(m.group(1)))
+    n = ps["n_localities"]
+    if ps.get("min_group", 0) < 30 or min(round(p * n) for p in ps["budgets"]) < 30:
+        raise SystemExit("Public scores: budgets or the safety check are below 30 localities")
+    for run in ps["runs"].values():           # nested budgets must differ by 30+ localities too
+        for yr in run.values():
+            for grid in yr["rt"].values():
+                ns = [g[0]["n"] for g in grid]
+                if min(b - a for a, b in zip(ns, ns[1:])) < 30:
+                    raise SystemExit("Public scores: two budgets differ by fewer than 30 localities")
+    ps["created"] = datetime.now().strftime("%Y-%m-%d %H:%M")
+    dump(out / "data/public_scores.js", "window.PUBLIC_SCORES = ", ps)
+    print(f"public_scores.js: {ps['checked']:,} list pairs checked, {ps['withheld']} month-scores withheld")
 
 
 def main():
@@ -146,6 +188,7 @@ def main():
     # aggregates and maps, as they are
     for f in ["compare_mining.js", "delays.js", "data_delays.js", "states.js", "munis.js", "areas.js", "coverage.js"]:
         shutil.copy(src / f, out / "data" / f)
+    write_public_scores(out)
     (out / "data/public.js").write_text(
         "window.PUBLIC_BUILD = " + json.dumps({"created": datetime.now().strftime("%Y-%m-%d %H:%M")}) + ";\n")
     (out / ".nojekyll").write_text("")
