@@ -592,7 +592,7 @@ function render() {
   for (const c of markers) {
     const i = c._i, j = i * 12 + mi, col = colorFor(score[j], breaks);
     if (!col || !inState(i)) c.setStyle({ fillOpacity: 0, opacity: 0, interactive: false });
-    else c.setStyle({ fillColor: col, fillOpacity: 0.85 });
+    else c.setStyle({ fillColor: col, fillOpacity: 0.85, interactive: true });
   }
   map.removeLayer(targetLayer);
   targetLayer = L.layerGroup(P.chosen[mi].map(j => {
@@ -623,7 +623,7 @@ function render() {
       dashArray: ill ? null : "3 3", fill: false });
     c.on("mouseover", e => showTip(e.originalEvent, `<b>${locName(i)}</b> · ${L_.state[i]}<br>${ill ? "Illegal mining (garimpo)" : "Legal mining"}: ` +
       `${MINING.n[k]} alert${MINING.n[k] > 1 ? "s" : ""}, ${MINING.ha[k]} ha (whole alert area) detected ${MONTHS[S.month - 1]} ${S.year}<br>First published ${MINING.pub[k]}`));
-    c.on("mouseout", hideTip); c.addTo(mineLayer);
+    c.on("mouseout", hideTip); c.on("click", () => openWhy(i)); c.addTo(mineLayer);
   });
   // past year, behind this month's circles: illegal Alerta clearings detected t-12 .. t-1 (dotted ring) and
   // garimpo (exposed or revegetated) on the previous year's MapBiomas map (brown ring)
@@ -632,7 +632,7 @@ function render() {
     MINING.i.forEach((i, k) => { const d = t - (MINING.y[k] * 12 + MINING.m[k]);
       if (MINING.ill[k] === 1 && d >= 1 && d <= 12 && inState(i)) { const p = past[i] ||= [0, 0]; p[0] += MINING.n[k]; p[1] += MINING.ha[k]; } });
     const ring = (i, r, o, tip) => { const c = L.circleMarker([L_.lat[i], L_.lon[i]], { renderer: tRenderer, radius: r, fill: false, ...o });
-      c.on("mouseover", e => showTip(e.originalEvent, `<b>${locName(i)}</b> · ${L_.state[i]}<br>${tip}`)); c.on("mouseout", hideTip); c.addTo(mineLayer); };
+      c.on("mouseover", e => showTip(e.originalEvent, `<b>${locName(i)}</b> · ${L_.state[i]}<br>${tip}`)); c.on("mouseout", hideTip); c.on("click", () => openWhy(i)); c.addTo(mineLayer); };
     for (const [i, [n, ha]] of Object.entries(past)) ring(+i, 12, { color: MINE, weight: 1.5, dashArray: "1 3" },
       `Illegal mining, past 12 months: ${n} alert${n > 1 ? "s" : ""}, ${Math.round(ha * 10) / 10} ha (whole alert area) detected in the 12 months before ${MONTHS[S.month - 1]} ${S.year}`);
     if (MINING.g) MINING.g.i.forEach((i, k) => { if (inState(i)) ring(i, 15, { color: GARIMPO, weight: 1.5 },
