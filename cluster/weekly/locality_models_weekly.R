@@ -9,6 +9,12 @@
 #   TRAIN_END_YEAR  last epi year fitted        (default 2023; 2024 is the hold-out)
 #   START_RDS       starting values (internal scale); default: the monthly All fit with case lags and mining
 #   TOLERANCE       optimiser tolerance         (default 0.005, as the monthly hold-out fits were run)
+#   FIX_RHO         a monthly fit folder (with All_theta_mode.rds and All_prep.rds): fix the AR1 correlation of each
+#                   binned climate curve at that fit's value, rescaled to the weekly bin width so the smoothness per
+#                   degree / mm / ONI unit is the same (rho_weekly = rho_monthly ^ (weekly width / monthly width));
+#                   only the curves' precisions are estimated (7 hyperparameters instead of 10). Default: off.
+#   STUPID_SEARCH   0 = don't restart the Hessian when it finds a slightly better point (INLA's stupid.search off);
+#                   the fit then always finishes. Default 1 (INLA's default).
 #
 # Same model as the monthly fit, week for month:
 #   case lags    log(1 + cases last week), log(1 + mean weekly cases over the previous 52 weeks), no cases last week
@@ -28,6 +34,9 @@ data_dir  <- Sys.getenv("DATA_DIR", "~/pixelMalariaBrazil_secrets/twokm_weekly")
 out_dir   <- paste0(sub("/+$", "", Sys.getenv("OUT_DIR", "~/pixelMalariaBrazil/results/weekly/holdout_2km/train2023")), "/")
 train_end <- as.integer(Sys.getenv("TRAIN_END_YEAR", "2023"))
 inla_tol  <- as.numeric(Sys.getenv("TOLERANCE", "0.005"))
+fix_rho   <- Sys.getenv("FIX_RHO")
+stupid    <- Sys.getenv("STUPID_SEARCH", "1") != "0"
+cat("Fixed climate correlations from:", if (nzchar(fix_rho)) fix_rho else "no (estimated)", "\nstupid.search:", stupid, "\n")
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 cat("Data:", data_dir, "\nResults:", out_dir, "\nTraining on epi years up to", train_end, "\n")
 
@@ -115,14 +124,34 @@ d[, c(climate_vars, "unique_id") := NULL]; gc()
 pc_ar1_prior <- list(prec = list(prior = "pc.prec", param = c(2, 0.01)), rho = list(prior = "pc.cor0", param = c(0.5, 0.5)))
 bym2_prior   <- list(prec = list(prior = "pc.prec", param = c(2, 0.01)), phi = list(prior = "pc", param = c(0.5, 2/3)))
 
+# FIX_RHO: each climate curve's AR1 correlation fixed at the monthly fit's, rescaled to the weekly bin width
+# (an AR1's correlation k bins apart is rho^k, so equal smoothness per unit means rho_w = rho_m ^ (width_w / width_m))
+h_tmax <- h_ptot <- h_ONI <- pc_ar1_prior
+fixed_rho <- NULL
+if (nzchar(fix_rho)) {
+  mth   <- readRDS(file.path(path.expand(fix_rho), "All_theta_mode.rds"))
+  mprep <- readRDS(file.path(path.expand(fix_rho), "All_prep.rds"))
+  fixed_rho <- rbindlist(lapply(c(tmax = "tmax", ptot = "ptot", ONI = "ONI"), function(k) {
+    nm <- paste0("Rho_intern for ", k, "_grouped")
+    if (!nm %in% names(mth)) stop("No '", nm, "' in ", fix_rho, "/All_theta_mode.rds")
+    rho_m <- tanh(mth[[nm]] / 2)
+    ratio <- diff(get(paste0(k, "_grid"))[1:2]) / diff(mprep[[paste0(k, "_grid")]][1:2])
+    rho_w <- sign(rho_m) * abs(rho_m)^ratio
+    data.table(curve = k, rho_monthly = rho_m, width_ratio = ratio, rho_weekly = rho_w, rho_intern = 2 * atanh(rho_w))
+  }))
+  print(fixed_rho)
+  fix_h <- function(k) list(prec = pc_ar1_prior$prec, rho = list(initial = fixed_rho[curve == k, rho_intern], fixed = TRUE))
+  h_tmax <- fix_h("tmax"); h_ptot <- fix_h("ptot"); h_ONI <- fix_h("ONI")
+}
+
 form <- cases ~ 1 +
   z_primary_prop_lag1 + z_secondary_prop_lag1 + z_deforestation_change_52wk_period_primary +
   z_forest_area_prop + z_primary_prop_lag1:z_forest_area_prop + z_edge_change_lag1 + z_protected_prop +
   z_population + z_unpaved_km + z_paved_km +
   month_control_cosine + factor(year) +
-  f(tmax_grouped, model = "ar1", values = tmax_grid, hyper = pc_ar1_prior) +
-  f(ptot_grouped, model = "ar1", values = ptot_grid, hyper = pc_ar1_prior) +
-  f(ONI_grouped,  model = "ar1", values = ONI_grid,  hyper = pc_ar1_prior) +
+  f(tmax_grouped, model = "ar1", values = tmax_grid, hyper = h_tmax) +
+  f(ptot_grouped, model = "ar1", values = ptot_grid, hyper = h_ptot) +
+  f(ONI_grouped,  model = "ar1", values = ONI_grid,  hyper = h_ONI) +
   f(loc_idx, model = "bym2", graph = graph_file, scale.model = TRUE, adjust.for.con.comp = TRUE, hyper = bym2_prior) +
   z_mine_map_w10 + z_mine_alerta_w10 +
   log_cases_lag1 + log_cases_m52 + zero_lag1
@@ -134,6 +163,11 @@ print(form)
 # starting values: the monthly All fit with case lags and mining (same 10 hyperparameters)
 start_rds <- Sys.getenv("START_RDS", "~/pixelMalariaBrazil/results/holdout_2km/train2023/caselags/mining/All_theta_mode.rds")
 theta0 <- if (file.exists(path.expand(start_rds))) readRDS(path.expand(start_rds)) else NULL
+# with fixed correlations the fit has 7 hyperparameters: drop the 3 correlations from a 10-value start
+if (!is.null(fixed_rho) && length(theta0) == 10) {
+  rho_pos <- if (!is.null(names(theta0))) grep("^Rho_intern for", names(theta0)) else c(4L, 6L, 8L)
+  theta0 <- theta0[-rho_pos]
+}
 cat("Starting values:", if (is.null(theta0)) "none (INLA default)" else paste(start_rds, ":", paste(round(theta0, 3), collapse = ", ")), "\n")
 
 n_cpu <- as.integer(Sys.getenv("SLURM_CPUS_PER_TASK", "6"))
@@ -149,7 +183,7 @@ res <- inla(form, family = "zeroinflatednbinomial0", data = d,
             control.mode = if (!is.null(theta0)) list(theta = unname(theta0), restart = TRUE) else list(),
             control.compute = list(dic = FALSE, waic = FALSE, cpo = FALSE, config = FALSE, return.marginals.predictor = FALSE),
             control.predictor = list(compute = FALSE),
-            control.inla = list(strategy = "gaussian", int.strategy = "eb", tolerance = inla_tol),
+            control.inla = list(strategy = "gaussian", int.strategy = "eb", tolerance = inla_tol, stupid.search = stupid),
             num.threads = inla_threads, verbose = TRUE, safe = TRUE)
 cat("Fit time:", format(Sys.time() - t0), "\n")
 
@@ -165,7 +199,8 @@ saveRDS(list(summary.fixed = res$summary.fixed, summary.hyperpar = res$summary.h
         paste0(out_dir, "All_fit_summary.rds"))
 saveRDS(list(state = "All", train_end = train_end, use_vars = use_vars, dropped = dropped, scale_info = scale_info,
              ids = ids, tmax_grid = tmax_grid, ptot_grid = ptot_grid, ONI_grid = ONI_grid, fixed_vars = fixed_vars,
-             climate_vars = climate_vars, lag_vars = lag_vars, case_lags = TRUE, mining = TRUE, weekly = TRUE),
+             climate_vars = climate_vars, lag_vars = lag_vars, case_lags = TRUE, mining = TRUE, weekly = TRUE,
+             fixed_rho = fixed_rho, stupid_search = stupid, tolerance = inla_tol),
         paste0(out_dir, "All_prep.rds"))
 print(irr[!grepl("^factor\\(year\\)", term)])
 cat("Wrote", out_dir, "\n")
