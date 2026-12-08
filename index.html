@@ -68,6 +68,7 @@
   .legend .lgticks { position: relative; height: 13px; margin-bottom: 2px; font-size: 9.5px; color: var(--text-secondary); }
   .legend .lgticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
   .chartlegend { display: flex; gap: 14px; font-size: 12px; margin: 4px 0; }
+  #obsCharts .chartlegend { flex-wrap: wrap; row-gap: 2px; } #obsCharts .chartlegend > span { white-space: nowrap; }
   .chartlegend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
   #tip { position: fixed; pointer-events: none; background: #191919; color: #fff; padding: 6px 8px; border-radius: 6px;
          font-size: 12px; display: none; z-index: 2000; max-width: 260px; }
@@ -128,6 +129,7 @@
   <aside>
     <h1>Malaria hotspot targeting</h1>
     <div class="sub" id="created"></div>
+    <div class="seg" id="unitSeg" style="margin-top:8px"><button class="on">Monthly</button><button onclick="location.href='weekly.html'">Weekly</button></div>
     <div class="tabs" id="mainTabs"><button data-tab="map" class="on">Targeting</button><button data-tab="cmp">Compare</button><button data-tab="fx">Effects</button><button data-tab="delay">Delays</button><button data-tab="cov">Coverage</button></div>
     <div id="miningPick" style="display:none"><h2>Mining in the models</h2>
       <div class="seg" id="miningSeg"><button data-v="0" class="on">Not in the models</button><button data-v="1">In the models</button></div>
@@ -182,7 +184,8 @@
     <div class="note warn" id="insampleNote" style="display:none;margin:0 0 6px">In-sample: the model was fitted on this year, so the observed-case shares are optimistic. Use them to compare months, not as a forecast test.</div>
     <div class="chartlegend"><span><i class="modelSw" style="background:var(--series-1)"></i><span class="modelLab">Model plan</span></span>
       <span class="rawLeg" style="display:none"><i style="background:var(--series-1)"></i>Model without nowcast</span>
-      <span><i style="background:var(--baseline)"></i><span class="baseLab">Visit last month's highest</span></span></div>
+      <span><i style="background:var(--baseline)"></i><span class="baseLab">Visit last month's highest</span></span>
+      <span class="rawLeg" style="display:none" title="The same rules with every input final (last month's cases all in), scored on the calendar month's cases"><i class="hindSw" style="background:none;border-radius:0;height:0;border-top:2px dotted #0e3d7e;width:14px;vertical-align:3px"></i>Hindsight: model, <i style="background:none;border-radius:0;height:0;border-top:2px dotted #8a8a85;width:14px;vertical-align:3px;margin-left:4px"></i>last month's highest</span></div>
     <svg id="chart" width="398" height="186" role="img" aria-label="Share of observed cases in targeted localities by month"></svg>
     <h2 id="wasteTitle">Wasted visits, by month</h2>
     <div class="chartlegend" style="flex-wrap:wrap;row-gap:2px"><span><i class="modelSw" style="background:var(--series-1)"></i><span class="modelLab">Model plan</span></span>
@@ -322,15 +325,11 @@
 <script src="data/delays.js"></script>
 <script src="data/data_delays.js"></script>
 <script src="data/realtime.js"></script>
-<script src="data/realtime_dl.js"></script>
-<script src="data/explain_dl.js"></script>
 <script src="data/realtime_mining.js"></script>
-<script src="data/realtime_dl_mining.js"></script>
 <script src="data/explain_dl_mining.js"></script>
 <script src="data/compare_mining.js"></script>
 <script src="data/mining.js"></script>
 <script src="data/history.js"></script>
-<script src="data/compare.js"></script>
 <script src="data/areas.js"></script>
 <script src="data/coverage.js"></script>
 <script src="data/public_scores.js"></script>
@@ -400,22 +399,42 @@ const RT = window.REALTIME;
 // which real-time inputs a model run has: INLA runs are adjusted term by term (RT.dnc, RT.draw: change in log mu);
 // the transformer is re-run on the real-time inputs (dl/predict_realtime.py: the same changes plus its p0)
 // INLA without mining: RT (realtime.js); with mining: REALTIME_MINING; transformers: REALTIME_DL(_MINING)
+// The transformer's real-time file is large: it is loaded the first time a transformer run is planned in real time
+// (dataGen, part of the cache keys, moves on when it arrives, so the page re-plans with it)
+const LAZY_RT_DL = "data/realtime_dl_mining.js";
+let dataGen = 0; const lazyState = {};
+function loadLazy(src, after) {
+  if (lazyState[src] === "done") return after && after();
+  (lazyState[src + ":cb"] ||= []).push(after);
+  if (lazyState[src]) return; lazyState[src] = "loading";
+  const sc = document.createElement("script"); sc.src = src;
+  sc.onload = sc.onerror = () => { lazyState[src] = "done"; dataGen++;
+    lazyState[src + ":cb"].forEach(f => f && f()); };
+  document.head.appendChild(sc);
+}
+const rtLoading = () => lazyState[LAZY_RT_DL] === "loading";
 function rtSrc(m) {
+  if (isDL(m) && !window.REALTIME_DL_MINING && lazyState[LAZY_RT_DL] !== "done")
+    loadLazy(LAZY_RT_DL, () => { if (!document.body.classList.contains("fx")) render(); });
   if (isDL(m)) return byLabel(m, window.REALTIME_DL, window.REALTIME_DL_MINING);
   if (!m.contrib) return null;
   return isMining(m) ? byLabel(m, window.REALTIME_MINING) : RT;
 }
 function rtKind(m) { return rtSrc(m) ? (isDL(m) ? "dl" : "inla") : null; }
-let rtCache = {};
+// small caches keyed by everything a result depends on; a few slots, so the real-time plan and its hindsight
+// counterpart (drawn on the same chart) don't push each other out
+function memo(n = 4) { const m = new Map();
+  return { has: k => m.has(k), get: k => m.get(k), put: (k, v) => { m.set(k, v); if (m.size > n) m.delete(m.keys().next().value); return v; } }; }
+const rtMemo = memo();
 function rtInputs() {
   // real time: every model input as known on the planning day (app/prepare_realtime_data.R precomputes the
   // change in log(mu) from replacing the final inputs: cases + nowcast, yearly maps, published alerts)
-  const y = yearData(), key = [S.model, S.year, S.rt].join("|");
-  if (rtCache.key === key) return rtCache;
+  const y = yearData(), key = [S.model, S.year, S.rt, dataGen].join("|");
+  if (rtMemo.has(key)) return rtMemo.get(key);
   const mu = Float64Array.from(y.mu, v => v ?? NaN), lag = Float64Array.from(y.lag1, v => v ?? NaN);
   const kind = rtKind(model());
   const ok = S.rt > 0 && RT && String(RT.year) === String(S.year) && kind;
-  if (!ok) { rtCache = { key, mu, lag, live: false }; return rtCache; }
+  if (!ok) return rtMemo.put(key, { key, mu, lag, live: false });
   const src = rtSrc(model());
   const muRaw = mu.slice(), nc = lag.slice(), rep = new Float64Array(mu.length).fill(NaN);
   const p0 = kind === "dl" ? new Float64Array(mu.length).fill(NaN) : null, p0Raw = p0 ? p0.slice() : null;
@@ -425,26 +444,26 @@ function rtInputs() {
     nc[j] = RT.lag_nc[j]; rep[j] = RT.lag_rep[j];
     if (p0) { p0[j] = src.p0nc[j]; p0Raw[j] = src.p0raw[j]; }
   }
-  rtCache = { key, mu, muRaw, lag: nc, reported: rep, final: lag, live: true, kind, p0, p0Raw };
-  return rtCache;
+  return rtMemo.put(key, { key, mu, muRaw, lag: nc, reported: rep, final: lag, live: true, kind, p0, p0Raw });
 }
 // cases the plans are scored on. Real time: cases notified from the planning day (the 10th) to the 9th of the
 // next month, at each locality (window m starts in month m). Hindsight: the calendar month's cases.
-let obsCache = {};
+const obsMemo = memo();
 function obsCases() {
   const R = rtInputs(), y = yearData();
   if (!R.live || !RT.window) return y.cases;
-  if (obsCache.key === R.key) return obsCache.a;
+  if (obsMemo.has(R.key)) return obsMemo.get(R.key);
   const a = y.cases.map(v => v == null ? null : 0);
   RT.window.j.forEach((j, k) => { if (a[j] != null) a[j] = RT.window.n[k]; });
-  obsCache = { key: R.key, a }; return a;
+  return obsMemo.put(R.key, a);
 }
 const windowed = () => rtInputs().live && !!(RT && RT.window);
 const winLab = m => windowed() ? `${MONTHS[m]} ${RT.window.start_day} – ${MONTHS[(m + 1) % 12]} ${RT.window.start_day - 1}` : MONTHS[m];
-let cache = {};      // expected + score arrays for the current model/year/metric/k
+const arrMemo = memo();
+const arrKey = () => [S.model, S.year, S.metric, S.k, S.rt, dataGen].join("|");   // expected + score arrays per model/year/metric/k/real time
 function arrays() {
-  const key = [S.model, S.year, S.metric, S.k, S.rt].join("|");
-  if (cache.key === key) return cache;
+  const key = arrKey();
+  if (arrMemo.has(key)) return arrMemo.get(key);
   const m = model(), y = { mu: rtInputs().mu }, len = N * 12;
   const exp = new Float64Array(len), score = new Float64Array(len);
   for (let i = 0; i < len; i++) {
@@ -466,39 +485,57 @@ function arrays() {
       expRaw[i] = hurdleMean(mu, m.size, p0At(i, true));
       scoreRaw[i] = S.metric === "expected" ? expRaw[i] : probAtLeast(mu, S.k, m.size, p0At(i, true)); }
   }
-  cache = { key, exp, score, expRaw, scoreRaw, breaks: qs };
-  return cache;
+  return arrMemo.put(key, { key, exp, score, expRaw, scoreRaw, breaks: qs });
 }
 const HIST = window.HISTORY ? new Set(HISTORY.ids) : null;
 const inState = i => !S.state || L_.state[i] === S.state;
 
 // Optimal plan. Each visit costs the same, so the top-B localities by score maximise the
 // expected cases (or expected hotspots) reached: per month, or over all locality-months of the year.
-function plan() {
-  const { score, exp, scoreRaw, expRaw } = arrays(), B = Math.max(0, Math.floor(S.budget));
-  const chosen = Array.from({ length: 12 }, () => []);
+// Each month's localities are sorted once per ranking (model, year, measure, real time, state) by each rule;
+// a plan for a budget is then the first B of each list.
+const ordMemo = memo();
+function orders() {
+  const A = arrays(), { score, exp, scoreRaw, expRaw } = A, key = A.key + "|" + S.state;
+  if (ordMemo.has(key)) return ordMemo.get(key);
   const cand = [];
   for (let i = 0; i < N; i++) if (inState(i)) for (let m = 0; m < 12; m++) {
     const j = i * 12 + m; if (!isNaN(score[j])) cand.push(j);
   }
-  const cmp = (a, b) => score[b] - score[a] || exp[b] - exp[a];
   const byM = Array.from({ length: 12 }, () => []);
   for (const j of cand) byM[j % 12].push(j);
-  byM.forEach((a, m) => { a.sort(cmp); chosen[m] = a.slice(0, B); });
-  const chosenRaw = scoreRaw ? byM.map(a => a.slice().sort((p, q) => scoreRaw[q] - scoreRaw[p] || expRaw[q] - expRaw[p]).slice(0, B)) : null;
-  chosen.forEach(a => a.sort(cmp));
+  const model = byM.map(a => a.slice().sort((p, q) => score[q] - score[p] || exp[q] - exp[p]));
+  const raw = scoreRaw ? byM.map(a => a.slice().sort((p, q) => scoreRaw[q] - scoreRaw[p] || expRaw[q] - expRaw[p])) : null;
   // comparison: visit last month's highest-case localities (same visits each month as the plan)
   // the simple rule ranks by last month's cases as known at planning time (no nowcast): reported by day d
   const R = rtInputs(), lagNow = R.live ? R.final.map((v, j) => isNaN(R.reported[j]) ? v : R.reported[j]) : R.lag;
-  const y = yearData(), lagRank = Array.from({ length: 12 }, () => []);
-  for (const j of cand) lagRank[j % 12].push(j);
-  const baseline = lagRank.map((a, m) => {
-    a.sort((p, q) => (isNaN(lagNow[q]) ? -1 : lagNow[q]) - (isNaN(lagNow[p]) ? -1 : lagNow[p]) || exp[q] - exp[p]);
-    return a.slice(0, chosen[m].length);
-  });
+  const base = byM.map(a => a.slice().sort((p, q) => (isNaN(lagNow[q]) ? -1 : lagNow[q]) - (isNaN(lagNow[p]) ? -1 : lagNow[p]) || exp[q] - exp[p]));
   const oc = obsCases();
-  const oracle = lagRank.map((a, m) => a.slice().sort((p, q) => (oc[q] ?? -1) - (oc[p] ?? -1)).slice(0, chosen[m].length));
-  return { chosen, chosenRaw, baseline, oracle, cand };
+  const orac = base.map(a => a.slice().sort((p, q) => (oc[q] ?? -1) - (oc[p] ?? -1)));
+  return ordMemo.put(key, { key, cand, model, raw, base, orac, plans: memo(8) });
+}
+function plan() {
+  const O = orders(), B = Math.max(0, Math.floor(S.budget));
+  if (O.plans.has(B)) return O.plans.get(B);
+  const chosen = O.model.map(a => a.slice(0, B));
+  return O.plans.put(B, { chosen, chosenRaw: O.raw ? O.raw.map(a => a.slice(0, B)) : null,
+    baseline: O.base.map((a, m) => a.slice(0, chosen[m].length)), oracle: O.orac.map((a, m) => a.slice(0, chosen[m].length)), cand: O.cand });
+}
+// the same plan with final inputs (hindsight), scored on the calendar month's cases: drawn on the chart beside the
+// real-time plan, to show what planning on the 10th costs
+let hindPending = false;
+function hindsightRows() {
+  if (!rtInputs().live) return null;
+  const keep = S.rt; S.rt = 0;
+  try {
+    if (!ordMemo.has(arrKey() + "|" + S.state)) {   // not ranked yet: do it after this render, then draw again
+      if (!hindPending) { hindPending = true;
+        setTimeout(() => { const k = S.rt; S.rt = 0; try { plan(); } finally { S.rt = k; hindPending = false; }
+          if (!document.body.classList.contains("fx")) render(); }, 30); }
+      return null;
+    }
+    return scoreRows(plan(), { cases: obsCases() });
+  } finally { S.rt = keep; }
 }
 
 // ---------- map ----------
@@ -544,6 +581,8 @@ function bufferPx(lat) { return D.buffer_km * 1000 / (40075016.686 * Math.cos(la
 function resize() {
   for (const c of markers) c.setRadius(Math.max(2.5, bufferPx(L_.lat[c._i])));
   targetLayer.eachLayer(c => c.setRadius(Math.max(5, bufferPx(L_.lat[c._i]) + 2)));
+  // mining rings sit just outside where the target ring is or would be: target radius + 4 / 7 / 10 px
+  mineLayer.eachLayer(c => c.setRadius(Math.max(5, bufferPx(L_.lat[c._i]) + 2) + c._ringOff));
 }
 map.on("zoomend", resize);
 
@@ -592,7 +631,7 @@ function render() {
   for (const c of markers) {
     const i = c._i, j = i * 12 + mi, col = colorFor(score[j], breaks);
     if (!col || !inState(i)) c.setStyle({ fillOpacity: 0, opacity: 0, interactive: false });
-    else c.setStyle({ fillColor: col, fillOpacity: 0.85 });
+    else c.setStyle({ fillColor: col, fillOpacity: 0.85, interactive: true });
   }
   map.removeLayer(targetLayer);
   targetLayer = L.layerGroup(P.chosen[mi].map(j => {
@@ -623,7 +662,7 @@ function render() {
       dashArray: ill ? null : "3 3", fill: false });
     c.on("mouseover", e => showTip(e.originalEvent, `<b>${locName(i)}</b> · ${L_.state[i]}<br>${ill ? "Illegal mining (garimpo)" : "Legal mining"}: ` +
       `${MINING.n[k]} alert${MINING.n[k] > 1 ? "s" : ""}, ${MINING.ha[k]} ha (whole alert area) detected ${MONTHS[S.month - 1]} ${S.year}<br>First published ${MINING.pub[k]}`));
-    c.on("mouseout", hideTip); c.addTo(mineLayer);
+    c._i = i; c._ringOff = 4; c.on("mouseout", hideTip); c.on("click", () => openWhy(i)); c.addTo(mineLayer);
   });
   // past year, behind this month's circles: illegal Alerta clearings detected t-12 .. t-1 (dotted ring) and
   // garimpo (exposed or revegetated) on the previous year's MapBiomas map (brown ring)
@@ -631,8 +670,8 @@ function render() {
     const t = +S.year * 12 + S.month, past = {};
     MINING.i.forEach((i, k) => { const d = t - (MINING.y[k] * 12 + MINING.m[k]);
       if (MINING.ill[k] === 1 && d >= 1 && d <= 12 && inState(i)) { const p = past[i] ||= [0, 0]; p[0] += MINING.n[k]; p[1] += MINING.ha[k]; } });
-    const ring = (i, r, o, tip) => { const c = L.circleMarker([L_.lat[i], L_.lon[i]], { renderer: tRenderer, radius: r, fill: false, ...o });
-      c.on("mouseover", e => showTip(e.originalEvent, `<b>${locName(i)}</b> · ${L_.state[i]}<br>${tip}`)); c.on("mouseout", hideTip); c.addTo(mineLayer); };
+    const ring = (i, r, o, tip) => { const c = L.circleMarker([L_.lat[i], L_.lon[i]], { renderer: tRenderer, radius: r, fill: false, ...o }); c._i = i; c._ringOff = r - 5;
+      c.on("mouseover", e => showTip(e.originalEvent, `<b>${locName(i)}</b> · ${L_.state[i]}<br>${tip}`)); c.on("mouseout", hideTip); c.on("click", () => openWhy(i)); c.addTo(mineLayer); };
     for (const [i, [n, ha]] of Object.entries(past)) ring(+i, 12, { color: MINE, weight: 1.5, dashArray: "1 3" },
       `Illegal mining, past 12 months: ${n} alert${n > 1 ? "s" : ""}, ${Math.round(ha * 10) / 10} ha (whole alert area) detected in the 12 months before ${MONTHS[S.month - 1]} ${S.year}`);
     if (MINING.g) MINING.g.i.forEach((i, k) => { if (inState(i)) ring(i, 15, { color: GARIMPO, weight: 1.5 },
@@ -672,7 +711,7 @@ function render() {
     if (rows) { const r = rows[m]; yr.obs += r.chosen; yr.base += r.baseline; yr.orac += r.oracle; yr.obsAll += r.tot; if (r.chosenRaw != null) yr.raw += r.chosenRaw; }
   }
   const isYr = S.view === "year";
-  $("sumTitle").textContent = `Plan · ${isYr ? "all of " + S.year : (windowed() ? "visits " + winLab(mi) + ", " + S.year : MONTHS[mi] + " " + S.year)}${S.state ? " · " + S.state : ""}`;
+  $("sumTitle").textContent = `Plan · ${isYr ? "all of " + S.year : (windowed() ? "visits " + winLab(mi) + ", " + S.year : MONTHS[mi] + " " + S.year)}${S.state ? " · " + S.state : ""}${rtLoading() ? " · loading real-time inputs…" : ""}`;
   const tile = (v, k, cls = "") => `<div class="tile ${cls}"><div class="v">${v}</div><div class="k">${k}</div></div>`;
   const V = isYr
     ? { visits: yr.visits, of: `visits over the year (${P.chosen[mi].length.toLocaleString()} a month${skip(0) ? ", February–December" : ""})`,
@@ -713,7 +752,7 @@ function render() {
   $("chartTitle").textContent = `Observed cases reached, by ${windowed() ? "planning window (10th to 9th)" : "month"}${ins ? " (in-sample)" : " (hold-out)"}`;
   [...$("monthSel").options].forEach((o, k) => o.textContent = windowed() ? `${FULL[k]} 10 – ${FULL[(k + 1) % 12]} 9` : FULL[k]);
   $("obsCharts").style.display = PUB && !hasObs ? "none" : "";
-  drawChart(P, rows);
+  drawChart(P, rows, hindsightRows());
   drawWaste(P, rows);
 
   // per-state table: localities targeted this month, out of that state's localities
@@ -917,14 +956,18 @@ function publicScoreTile() {
         metric: "Scores are published for plans ranked by expected cases only. ",
         budget: "Scores are published only for the budgets in the \u201cShare of localities\u201d list. " }[pubScores().why] || "Observed case counts aren't published in this version of the page, so plans aren't scored here. "}The <a href="#tab=compare" onclick="document.querySelector('#mainTabs button[data-tab=cmp]').click();return false">Compare tab</a> has each model's scores.</div></div>`;
 }
-function drawChart(P, sr) {
+// hindsight (hs, real time only): the plans with final inputs, scored on the calendar month, as dotted lines
+const HIND_COL = "#191919";
+function drawChart(P, sr, hs) {
   const svg = $("chart"), W = 398, H = 186, ml = 34, mb = 36, mt = 8, iw = W - ml - 4, ih = H - mt - mb;
   if (!sr) { svg.innerHTML = `<text x="8" y="20" font-size="12" fill="#666">No observed cases in this run.</text>`; return; }
   const rows = sr.map(r => { const tot = r.tot || NaN;
-    return { m: r.m, plan: r.chosen / tot, base: r.baseline / tot, n: r.n, tot, raw: P.chosenRaw && r.chosenRaw != null ? r.chosenRaw / tot : NaN }; });
+    const h = hs && hs[r.m], ht = h && h.tot || NaN;
+    return { m: r.m, plan: r.chosen / tot, base: r.baseline / tot, n: r.n, tot, raw: P.chosenRaw && r.chosenRaw != null ? r.chosenRaw / tot : NaN,
+             hplan: h ? h.chosen / ht : NaN, hbase: h ? h.baseline / ht : NaN }; });
   const live = !!P.chosenRaw, months = rows;
   const nb = live ? 3 : 2, nM = months.length;
-  const max = Math.max(0.1, ...months.flatMap(r => [r.plan, r.base, r.raw]).filter(v => !isNaN(v)));
+  const max = Math.max(0.1, ...months.flatMap(r => [r.plan, r.base, r.raw, r.hplan, r.hbase]).filter(v => !isNaN(v)));
   const top = Math.ceil(max * 10) / 10, sy = v => mt + ih - (v / top) * ih, bw = iw / nM;
   let s = "";
   const step = top <= 0.2 ? 0.05 : top <= 0.6 ? 0.1 : 0.2;
@@ -945,12 +988,17 @@ function drawChart(P, sr) {
     s += `<rect x="${ml + k * bw}" y="${mt}" width="${bw}" height="${ih + mb}" fill="transparent" data-m="${r.m}"/>`;
   });
   s += `<line x1="${ml}" x2="${W - 4}" y1="${mt + ih}" y2="${mt + ih}" stroke="#bbb"/>`;
+  if (hs) [["hplan", colModel()], ["hbase", "#8a8a85"]].forEach(([k, col]) => {
+    const pt = months.map((r, i) => isNaN(r[k]) ? null : [ml + i * bw + bw / 2, sy(r[k])]);
+    let d = "", on = false; pt.forEach(p => { if (!p) { on = false; return; } d += `${on ? "L" : "M"}${p[0].toFixed(1)},${p[1].toFixed(1)}`; on = true; });
+    s += `<path d="${d}" fill="none" stroke="${col}" stroke-width="1.6" stroke-dasharray="2 3" stroke-linecap="round" pointer-events="none"/>`; });
   s += `<text x="${ml - 4}" y="${H - 4}" font-size="9.5" fill="#666" text-anchor="end"><title>Difference in percentage points: ${modelLab()} minus ${baseLab()}</title>Δ pts</text>`;
   svg.innerHTML = s;
   svg.querySelectorAll("rect[data-m]").forEach(el => {
     const r = rows[+el.dataset.m];
     el.addEventListener("mousemove", e => showTip(e, `<b>${winLab(r.m)}, ${S.year}</b> · ${r.n} visits` +
-      `<br>${modelLab()}: ${pct(r.plan)}` + (live ? `<br>${rawLab}: ${pct(r.raw)}` : "") + `<br>${baseLab()}: ${pct(r.base)}<br>Difference: ${pts(r.plan - r.base)}<br>Observed cases: ${isNaN(r.tot) ? "0" : Math.round(r.tot).toLocaleString()}`));
+      `<br>${modelLab()}: ${pct(r.plan)}` + (live ? `<br>${rawLab}: ${pct(r.raw)}` : "") + `<br>${baseLab()}: ${pct(r.base)}<br>Difference: ${pts(r.plan - r.base)}<br>Observed cases: ${isNaN(r.tot) ? "0" : Math.round(r.tot).toLocaleString()}` +
+      (hs ? `<br><span style="color:#bbb">Hindsight (final inputs, ${MONTHS[r.m]}'s cases): model ${pct(r.hplan)}, last month's highest ${pct(r.hbase)}</span>` : "")));
     el.addEventListener("mouseleave", hideTip);
     el.addEventListener("click", () => { S.month = r.m + 1; syncMonths(); render(); });
   });
@@ -1724,8 +1772,9 @@ document.querySelectorAll("#mainTabs button").forEach(b => b.onclick = () => {
 
 fillYears(); syncMonths(); $("budgetPct").value = "0.01"; setBudget(Math.round(0.01 * scopeN()), true);
 if (!PUB && location.hash === "#export-public-scores") {   // for app/build_public.py (headless Chrome --dump-dom)
-  const pre = document.createElement("pre"); pre.id = "publicScoresOut"; pre.textContent = JSON.stringify(exportPublicScores());
-  document.body.appendChild(pre);
+  loadLazy(LAZY_RT_DL, () => {
+    const pre = document.createElement("pre"); pre.id = "publicScoresOut"; pre.textContent = JSON.stringify(exportPublicScores());
+    document.body.appendChild(pre); });
 }
 const whyMatch = location.hash.match(/^#why=(.+)$/);
 if (whyMatch) { const i = L_.id.indexOf(decodeURIComponent(whyMatch[1]));
