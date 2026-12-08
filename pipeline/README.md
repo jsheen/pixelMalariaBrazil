@@ -30,6 +30,10 @@ the models only with `MINING=1` (see [docs/mining_ablation.md](../docs/mining_ab
    `mb_alerta` asset (current to its upload: alerts published up to 17 March 2026).
 2. **`sivep.file`** in `config.yml`.
 3. **ONI timing:** `python pipeline/pull_oni.py --compare` shows which month convention `oniMonthly.csv` follows.
+   Known, accepted overlap: with the centre-month convention, `ONI_lag1` for month t is the season t-2..t, so it
+   includes the month being predicted (for weekly models, the month holding the target week). Every model and the
+   2024 hold-out have it, so model comparisons are fair but absolute scores are slightly optimistic; ENSO's effect is
+   small. Clean fix if needed: the season centred on t-2 (months t-3..t-1), then refit.
 4. **Check against the history:** pull a past month (e.g. 2024-12) and compare with the original exports. The
    model's deforestation is yearly MapBiomas totals spread over months by Alerta (`src/data/0_allocate.R`); in real
    time raw Alerta stands in.
