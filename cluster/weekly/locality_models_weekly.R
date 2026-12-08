@@ -8,7 +8,7 @@
 #   OUT_DIR         results folder              (default ~/pixelMalariaBrazil/results/weekly/holdout_2km/train2023)
 #   TRAIN_END_YEAR  last epi year fitted        (default 2023; 2024 is the hold-out)
 #   START_RDS       starting values (internal scale); default: the monthly All fit with case lags and mining
-#   TOLERANCE       optimiser tolerance         (default 1e-3, as the monthly fit)
+#   TOLERANCE       optimiser tolerance         (default 0.005, as the monthly hold-out fits were run)
 #
 # Same model as the monthly fit, week for month:
 #   case lags    log(1 + cases last week), log(1 + mean weekly cases over the previous 52 weeks), no cases last week
@@ -27,7 +27,7 @@ library(INLA)
 data_dir  <- Sys.getenv("DATA_DIR", "~/pixelMalariaBrazil_secrets/twokm_weekly")
 out_dir   <- paste0(sub("/+$", "", Sys.getenv("OUT_DIR", "~/pixelMalariaBrazil/results/weekly/holdout_2km/train2023")), "/")
 train_end <- as.integer(Sys.getenv("TRAIN_END_YEAR", "2023"))
-inla_tol  <- as.numeric(Sys.getenv("TOLERANCE", "1e-3"))
+inla_tol  <- as.numeric(Sys.getenv("TOLERANCE", "0.005"))
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 cat("Data:", data_dir, "\nResults:", out_dir, "\nTraining on epi years up to", train_end, "\n")
 
