@@ -320,6 +320,12 @@ def past_figure(d, ax=None, p_null=None):
                     f"as each extra year is another chance to be picked ({1 - p_null:.3f}^years).",
                     (yrs[i], cum[i, -1]), xytext=(yrs[0] + 3.2, 0.10), fontsize=7.5, ha="left", va="bottom", bbox=box,
                     arrowprops=dict(arrowstyle="->", color="#222", lw=0.8))
+        one = d[(d.year == yrs[-1]) & (d.years_before_in_top10 == "1")].share_of_cases.iloc[0]
+        k = min(10, len(yrs) - 1)                                      # the second line from the top: where "1" would start
+        ax.annotate(f"If random: between this line and the top one = cases from localities in the top 10%\n"
+                    f"exactly once before (~{cum[-1, -1] - cum[-1, -2]:.0%} in {yrs[-1]}; actual: {one:.0%})",
+                    (yrs[k], cum[k, -2]), xytext=(yrs[0] + 0.3, 0.885), fontsize=7.5, ha="left", va="bottom", bbox=box,
+                    arrowprops=dict(arrowstyle="->", color="#222", lw=0.8))
         last = d[(d.year == yrs[-1]) & (d.years_before_in_top10 == "11 or more")].share_of_cases.iloc[0]
         ax.annotate(f"If random: below this line = '11 or more' (~{cum[-1, 0]:.0%} in {yrs[-1]});\nactual: {last:.0%}",
                     (yrs[-2], cum[-2, 0]), xytext=(yrs[-1] - 9.5, 0.30), fontsize=7.5, ha="left", va="bottom", bbox=box,
