@@ -306,7 +306,10 @@
   <div class="seg" id="fxMode" style="max-width:360px;margin:8px 0 10px"></div>
   <div class="lede" id="fxLede">Incidence rate ratios (posterior median, 95% credible interval) from the fit behind each model run.
     Covariates marked "per SD" are standardized, so the IRR is per one standard deviation. Case-history terms are per one-unit change in log(1 + cases),
-    roughly a 2.7-fold change in recent cases. Temperature, rainfall and El Niño enter as smooth curves, so they have no single IRR and aren't shown.</div>
+    roughly a 2.7-fold change in recent cases. Temperature, rainfall and El Niño enter as smooth curves, so they have no single IRR and aren't shown.
+    The INLA run on the page is fitted with a zero-inflated negative binomial whose chance of an extra zero falls as the expected count
+    rises (INLA's zeroinflatednbinomial2), and both runs read cases in the localities within 10 km (last month and its change; in real
+    time, as entered by the planning day, with the nowcast).</div>
   <div class="chartlegend" id="fxLegend"></div>
   <svg id="fxPlot" role="img" aria-label="Forest plot of incidence rate ratios by model"></svg>
   <h2>Table</h2>
@@ -371,6 +374,10 @@ const explainFor = m => byLabel(m, window.EXPLAIN_DL, window.EXPLAIN_DL_MINING);
 const compareData = () => S.mining && window.COMPARE_MINING ? window.COMPARE_MINING : window.COMPARE;
 
 // ---------- hurdle NB (INLA zeroinflatednbinomial0) ----------
+// zero-probability of a run at mean mu: the fit's constant, or for an INLA zeroinflatednbinomial2 run (m.alpha) the
+// hurdle-form P(0) = p + (1 − p)(s/(s+μ))^s with p = 1 − (μ/(1+μ))^α (app/neighbours/zinb2_page_run.py)
+function p0Fit(m, mu) { if (!m.alpha) return m.p0; const p = 1 - Math.pow(mu / (1 + mu), m.alpha);
+  return p + (1 - p) * Math.pow(m.size / (m.size + mu), m.size); }
 function hurdleMean(mu, s, p0) { return (1 - p0) * mu / -Math.expm1(-s * Math.log1p(mu / s)); }
 function probAtLeast(mu, k, s, p0) {          // P(Y >= k) for the hurdle NB
   if (k <= 0) return 1;
@@ -437,7 +444,7 @@ function rtInputs() {
   if (!ok) return rtMemo.put(key, { key, mu, lag, live: false });
   const src = rtSrc(model());
   const muRaw = mu.slice(), nc = lag.slice(), rep = new Float64Array(mu.length).fill(NaN);
-  const p0 = kind === "dl" ? new Float64Array(mu.length).fill(NaN) : null, p0Raw = p0 ? p0.slice() : null;
+  const p0 = kind === "dl" || src.p0nc ? new Float64Array(mu.length).fill(NaN) : null, p0Raw = p0 ? p0.slice() : null;
   for (let j = 0; j < mu.length; j++) {
     if (src.dnc[j] == null || RT.lag_nc[j] == null) continue;
     muRaw[j] = mu[j] * Math.exp(src.draw[j]); mu[j] *= Math.exp(src.dnc[j]);
@@ -746,7 +753,8 @@ function render() {
     if (PUB) to = pubScores().obs_year;
     $("calibNote").style.display = "block";
     $("calibNote").innerHTML = `Calibration: this model predicts <b>${pct(te / to)}</b> of the cases observed in ${S.year} (${fmt(te)} vs ${to.toLocaleString()}). ` +
-      `It spreads risk too evenly (the zero-probability is one constant), so read expected cases and probabilities as a ranking, not as forecast counts.`;
+      (yearData().p0 ? `Read expected cases and probabilities as a ranking first; the totals are a check on the fit.`
+                     : `It spreads risk too evenly (the zero-probability is one constant), so read expected cases and probabilities as a ranking, not as forecast counts.`);
   }
   $("insampleNote").style.display = ins ? "block" : "none";
   $("chartTitle").textContent = `Observed cases reached, by ${windowed() ? "planning window (10th to 9th)" : "month"}${ins ? " (in-sample)" : " (hold-out)"}`;
@@ -958,6 +966,9 @@ function publicScoreTile() {
 }
 // hindsight (hs, real time only): the plans with final inputs, scored on the calendar month, as dotted lines
 const HIND_COL = "#191919";
+// public page: a score withheld by the safety check (exportPublicScores) is marked "–" on the charts
+const WITHHELD = "– (withheld: it would reveal a few localities' cases)";
+const pctW = v => PUB && isNaN(v) ? WITHHELD : pct(v);
 function drawChart(P, sr, hs) {
   const svg = $("chart"), W = 398, H = 186, ml = 34, mb = 36, mt = 8, iw = W - ml - 4, ih = H - mt - mb;
   if (!sr) { svg.innerHTML = `<text x="8" y="20" font-size="12" fill="#666">No observed cases in this run.</text>`; return; }
@@ -982,6 +993,8 @@ function drawChart(P, sr, hs) {
   months.forEach((r, k) => {
     const x0 = ml + k * bw + 1.5, w = (bw - 3) / nb;
     s += bar(x0, r.plan, colModel()) + (live ? bar(x0 + w, r.raw, getVar("--series-1")) : "") + bar(x0 + (nb - 1) * w, r.base, getVar("--baseline"));
+    if (PUB && !isNaN(r.tot)) [[0, r.plan], ...(live ? [[1, r.raw]] : []), [nb - 1, r.base]].forEach(([b, v]) => { if (isNaN(v))
+      s += `<text x="${x0 + b * w + w / 2 - 0.5}" y="${mt + ih - 3}" font-size="11" fill="#999" text-anchor="middle">–</text>`; });
     const dd = r.plan - r.base, cx = ml + k * bw + bw / 2;
     if (!isNaN(dd)) s += `<text x="${cx}" y="${H - 4}" font-size="9.5" fill="#191919" text-anchor="middle">${(dd >= 0 ? "+" : "−") + Math.abs(100 * dd).toFixed(1)}</text>`;
     s += `<text x="${cx}" y="${H - 20}" font-size="10" fill="${r.m === S.month - 1 ? "#191919" : "#666"}" font-weight="${r.m === S.month - 1 ? 700 : 400}" text-anchor="middle">${MONTHS[r.m][0]}</text>`;
@@ -997,8 +1010,8 @@ function drawChart(P, sr, hs) {
   svg.querySelectorAll("rect[data-m]").forEach(el => {
     const r = rows[+el.dataset.m];
     el.addEventListener("mousemove", e => showTip(e, `<b>${winLab(r.m)}, ${S.year}</b> · ${r.n} visits` +
-      `<br>${modelLab()}: ${pct(r.plan)}` + (live ? `<br>${rawLab}: ${pct(r.raw)}` : "") + `<br>${baseLab()}: ${pct(r.base)}<br>Difference: ${pts(r.plan - r.base)}<br>Observed cases: ${isNaN(r.tot) ? "0" : Math.round(r.tot).toLocaleString()}` +
-      (hs ? `<br><span style="color:#bbb">Hindsight (final inputs, ${MONTHS[r.m]}'s cases): model ${pct(r.hplan)}, last month's highest ${pct(r.hbase)}</span>` : "")));
+      `<br>${modelLab()}: ${pctW(r.plan)}` + (live ? `<br>${rawLab}: ${pctW(r.raw)}` : "") + `<br>${baseLab()}: ${pctW(r.base)}<br>Difference: ${pts(r.plan - r.base)}<br>Observed cases: ${isNaN(r.tot) ? "0" : Math.round(r.tot).toLocaleString()}` +
+      (hs ? `<br><span style="color:#bbb">Hindsight (final inputs, ${MONTHS[r.m]}'s cases): model ${pctW(r.hplan)}, last month's highest ${pctW(r.hbase)}</span>` : "")));
     el.addEventListener("mouseleave", hideTip);
     el.addEventListener("click", () => { S.month = r.m + 1; syncMonths(); render(); });
   });
@@ -1035,7 +1048,7 @@ function drawWaste(P, sr) {
   svg.querySelectorAll("rect[data-m]").forEach(el => {
     const r = rows[+el.dataset.m];
     el.addEventListener("mousemove", e => showTip(e, `<b>${winLab(r.m)}, ${S.year}</b> · visits with 0 observed cases` +
-      r.v.map((o, b) => `<br>${strat[b][0]}: ${isNaN(o.w) ? "– (withheld)" : `${o.w.toLocaleString()} of ${o.n.toLocaleString()} (${pct(share(o))})`}`).join("")));
+      r.v.map((o, b) => `<br>${strat[b][0]}: ${isNaN(o.w) ? WITHHELD : `${o.w.toLocaleString()} of ${o.n.toLocaleString()} (${pct(share(o))})`}`).join("")));
     el.addEventListener("mouseleave", hideTip);
     el.addEventListener("click", () => { S.month = r.m + 1; syncMonths(); render(); });
   });
@@ -1145,7 +1158,7 @@ const CT = {   // label, group, how to show the value it multiplies
   "c_log_cases_m12": ["Mean cases, past 12 months", "Case history", x => `${Math.expm1(x).toFixed(1)} per month`],
   "c_zero_lag1": ["No cases last month", "Case history", x => x > 0.5 ? "yes" : "no"],
   "c_case_history": ["Case history (last month and past 12 months)", "Case history", () => "counts not shown in this version"],
-  "c_case_history_mining": ["Case history and mining nearby", "Case history", () => "counts and nearby mining not shown in this version"],
+  "c_case_history_mining": ["Case history, cases nearby and mining nearby", "Case history", () => "counts, nearby cases and nearby mining not shown in this version"],
   "c_locality": ["Locality effect", "Locality", () => "persistent local risk, from the fit"],
   "c_z_primary_prop_lag1": ["Primary deforestation, last month", "Landscape", z => sd(z)],
   "c_z_secondary_prop_lag1": ["Secondary deforestation, last month", "Landscape", z => sd(z)],
@@ -1159,6 +1172,8 @@ const CT = {   // label, group, how to show the value it multiplies
   "c_z_paved_km": ["Paved roads", "Population and access", z => sd(z)],
   "c_z_mine_map_w10": ["Garimpo nearby (previous year's map)", "Mining", z => sd(z)],
   "c_z_mine_alerta_w10": ["New illegal-mining clearings nearby, past 12 months", "Mining", z => sd(z)],
+  "c_z_nb10_log_lag1": ["Cases in localities within 10 km, last month", "Cases nearby", z => sd(z)],
+  "c_z_nb10_change": ["Change in cases within 10 km, from the month before", "Cases nearby", z => sd(z)],
   "c_tmax_grouped": ["Temperature (last month)", "Climate", (x, r) => `${r.temp_c_monthly_max_lag1.toFixed(1)} °C max`],
   "c_ptot_grouped": ["Rainfall (last month)", "Climate", (x, r) => `${Math.round(r.precip_mm_monthly_total_lag1)} mm`],
   "c_ONI_grouped": ["El Niño (ONI, last month)", "Climate", (x, r) => `ONI ${r.ONI_lag1.toFixed(2)}`],
@@ -1188,7 +1203,7 @@ function openWhy(i) {
       return { t, c, avg, d: c - avg, b, x, lab: meta[0], grp: meta[1], val: meta[2](x ?? 0, rawRow) };
     });
     const eta = terms.reduce((a, r) => a + r.c, 0), etaAvg = terms.reduce((a, r) => a + r.avg, 0);
-    const mu = Math.exp(eta), ex = hurdleMean(mu, m.size, m.p0), exAvg = hurdleMean(Math.exp(etaAvg), m.size, m.p0);
+    const mu = Math.exp(eta), ex = hurdleMean(mu, m.size, p0Fit(m, mu)), exAvg = hurdleMean(Math.exp(etaAvg), m.size, p0Fit(m, Math.exp(etaAvg)));
     const { exp, score } = arrays(), j = i * 12 + mi;
     // rank among localities in scope this month
     let rk = 1, nIn = 0; for (let q = 0; q < N; q++) { if (!inState(q)) continue; const v = score[q * 12 + mi]; if (isNaN(v)) continue; nIn++; if (v > score[j]) rk++; }
@@ -1223,7 +1238,7 @@ function openWhy(i) {
       (same.length ? `<div class="same">Identical for every locality this month, so no effect on the ranking: ${same.join(", ")}.</div>` : "") +
       (small.length ? `<div class="same">Under 0.5% difference from a typical locality: ${small.join(", ")}.</div>` : "") +
       `<h2>The equation</h2><div class="eq">log μ =\n${eqRows}\n= ${eta.toFixed(3)}\n\nμ = e^${eta.toFixed(3)} = ${fmt(mu, 2)}\n` +
-      `expected = (1 − p₀)·μ / (1 − (s/(s+μ))^s)\n         = ${fmt(ex, 2)}   (p₀ = ${m.p0.toFixed(3)}, s = ${m.size.toFixed(3)})</div>` +
+      `expected = (1 − p₀)·μ / (1 − (s/(s+μ))^s)\n         = ${fmt(ex, 2)}   (p₀ = ${p0Fit(m, mu).toFixed(3)}, s = ${m.size.toFixed(3)}${m.alpha ? `; zinb2: p₀ = p + (1 − p)(s/(s+μ))^s, p = 1 − (μ/(1+μ))^α, α = ${m.alpha.toFixed(3)}` : ""})</div>` +
       `<div class="same">Terms are posterior means; "× value" shows coefficient × the standardized value (SD units) or log(1 + cases). Expected counts run low overall (see calibration), so compare localities rather than reading them as forecasts.</div>`;
   });
 }
@@ -1276,6 +1291,9 @@ const TERMS = [
     ["log_cases_lag1", "Cases last month", "per unit log(1 + cases)"],
     ["log_cases_m12", "Mean cases, past 12 months", "per unit log(1 + mean cases)"],
     ["zero_lag1", "No cases last month", "yes vs no, on top of the term above"]]],
+  ["Cases nearby (localities within 10 km)", [
+    ["z_nb10_log_lag1", "Cases within 10 km, last month", "per SD of log(1 + cases)"],
+    ["z_nb10_change", "Their change from the month before", "per SD"]]],
   ["Deforestation and landscape", [
     ["z_primary_prop_lag1", "Primary deforestation, last month", "per SD"],
     ["z_secondary_prop_lag1", "Secondary deforestation, last month", "per SD"],
@@ -1419,9 +1437,9 @@ function drawCompare() {
     `<button data-m="hindsight">Hindsight (final inputs)</button>`;
   $("cmpMode").querySelectorAll("button").forEach(b => { b.classList.toggle("on", b.dataset.m === cmpMode);
     b.onclick = () => { cmpMode = b.dataset.m; drawCompare(); }; });
-  $("cmpTitle").textContent = `Model comparison, ${C.year} hold-out${BOTH_MINING ? (C.mining ? ": models with mining inputs" : ": models without mining inputs") : ""}`;
+  $("cmpTitle").textContent = `Model comparison, ${C.year} hold-out${BOTH_MINING ? (C.mining ? ": models with mining and nearby-case inputs" : ": models without mining inputs") : ""}`;
   $("cmpLede").innerHTML = `Both models were fitted to 2004–${C.year - 1} and predict every month of ${C.year} out of sample. ` +
-    (rt ? `<b>Real time:</b> each month is planned on the 10th with what was known then: last month's cases as entered by then
+    (rt ? `<b>Real time:</b> each month is planned on the 10th with what was known then: last month's cases as entered by then (the locality's own and, for the runs with neighbour inputs, those within 10 km)
       (plus the nowcast of the ones still missing), last year's maps and the deforestation alerts already published.
       The transformer is re-run on those inputs; INLA's terms are updated. A plan is scored on the cases notified from the 10th
       to the 9th of the next month, as in the Targeting tab.`
@@ -1779,6 +1797,7 @@ if (!PUB && location.hash === "#export-public-scores") {   // for app/build_publ
 const whyMatch = location.hash.match(/^#why=(.+)$/);
 if (whyMatch) { const i = L_.id.indexOf(decodeURIComponent(whyMatch[1]));
   if (i >= 0) { map.setView([L_.lat[i], L_.lon[i]], 10); openWhy(i); } }
+if (location.hash === "#tab=compare") document.querySelector('#mainTabs button[data-tab="cmp"]').click();
 if (location.hash === "#tab=effects") document.querySelector('#mainTabs button[data-tab="fx"]').click();
 if (location.hash === "#tab=delay") document.querySelector('#mainTabs button[data-tab="delay"]').click();
 if (location.hash === "#tab=coverage") document.querySelector('#mainTabs button[data-tab="cov"]').click();

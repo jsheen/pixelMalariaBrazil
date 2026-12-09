@@ -93,6 +93,8 @@ CHART = r'''function drawLines(svg, rows, series, W, H, top, fmtY, tipFn, diff) 
     s += `<path d="${d}" fill="none" stroke="${col}" stroke-width="1.6" stroke-linejoin="round"${dash ? ' stroke-dasharray="2 3" stroke-linecap="round"' : ""}/>`;
   });
   s += `<line x1="${ml}" x2="${W - 4}" y1="${mt + ih}" y2="${mt + ih}" stroke="#bbb"/>`;
+  if (PUB) rows.forEach((r, k) => { if (series.some(([, get]) => isNaN(get(r))) && !series.every(([, get]) => isNaN(get(r))))   // withheld scores
+    s += `<text x="${sx(k)}" y="${mt + ih - 3}" font-size="11" fill="#999" text-anchor="middle">–</text>`; });
   [1, 9, 18, 27, 36, 45].concat(rows.length > 50 ? [rows.length] : []).forEach(w =>
     s += `<text x="${sx(w - 1)}" y="${mt + ih + 12}" font-size="10" fill="#666" text-anchor="middle">${w}</text>`);
   if (diff) {
@@ -121,8 +123,8 @@ function drawChart(P, sr, hs) {
   const series = [[modelLab(), r => r.plan, colModel()], ...(live ? [[rawLab, r => r.raw, getVar("--series-1")]] : []), [baseLab(), r => r.base, getVar("--baseline")],
     ...(hs ? [["Hindsight: model", r => r.hplan, colModel(), true], ["Hindsight: last week's highest", r => r.hbase, "#8a8a85", true]] : [])];
   drawLines(svg, rows, series, W, H, top, pct, r => `<b>${winLab(r.m)}, ${S.year}</b> · ${r.n} visits` +
-      `<br>${modelLab()}: ${pct(r.plan)}` + (live ? `<br>${rawLab}: ${pct(r.raw)}` : "") + `<br>${baseLab()}: ${pct(r.base)}<br>Difference: ${pts(r.plan - r.base)}<br>Observed cases: ${isNaN(r.tot) ? "0" : Math.round(r.tot).toLocaleString()}` +
-      (hs ? `<br><span style="color:#bbb">Hindsight (final inputs, the week's own cases): model ${pct(r.hplan)}, last week's highest ${pct(r.hbase)}</span>` : ""),
+      `<br>${modelLab()}: ${pctW(r.plan)}` + (live ? `<br>${rawLab}: ${pctW(r.raw)}` : "") + `<br>${baseLab()}: ${pctW(r.base)}<br>Difference: ${pts(r.plan - r.base)}<br>Observed cases: ${isNaN(r.tot) ? "0" : Math.round(r.tot).toLocaleString()}` +
+      (hs ? `<br><span style="color:#bbb">Hindsight (final inputs, the week's own cases): model ${pctW(r.hplan)}, last week's highest ${pctW(r.hbase)}</span>` : ""),
     r => r.plan - r.base);
 }
 // wasted visits: targeted localities with 0 observed cases in the week (or planning window)
@@ -138,7 +140,7 @@ function drawWaste(P, sr) {
   const top = Math.max(0.05, Math.ceil(Math.max(...rows.flatMap(r => r.v.map(share)).filter(v => !isNaN(v)), 0) * 20) / 20);
   drawLines(svg, rows, strat.map(([lab], b) => [lab, r => share(r.v[b]), strat[b][2]]), W, H, top, pct,
     r => `<b>${winLab(r.m)}, ${S.year}</b> · visits with 0 observed cases` +
-      r.v.map((o, b) => `<br>${strat[b][0]}: ${isNaN(o.w) ? "– (withheld)" : `${o.w.toLocaleString()} of ${o.n.toLocaleString()} (${pct(share(o))})`}`).join(""));
+      r.v.map((o, b) => `<br>${strat[b][0]}: ${isNaN(o.w) ? WITHHELD : `${o.w.toLocaleString()} of ${o.n.toLocaleString()} (${pct(share(o))})`}`).join(""));
   const ms = S.view === "year" ? rows : [rows[S.month - 1]];
   const tot = strat.map((_, b) => ms.reduce((a, r) => ({ w: a.w + r.v[b].w, n: a.n + r.v[b].n }), { w: 0, n: 0 }));
   $("wasteNote").innerHTML = `${S.view === "year" ? "Over the year" : winLab(S.month - 1)}: ` +
