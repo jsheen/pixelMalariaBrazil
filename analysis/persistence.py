@@ -317,7 +317,10 @@ def past_figure(d, ax=None, p_null=None):
         i = min(3, len(yrs) - 1)                                       # the top line: where "never before" would start
         ax.annotate(f"If random: above this line = cases from localities never in the top 10% before.\n"
                     f"Starts near {p_null:.0%} (one earlier year: {1 - p_null:.0%} never picked) and rises\n"
-                    f"as each extra year is another chance to be picked ({1 - p_null:.3f}^years).",
+                    f"as each extra year is another chance to be picked ({1 - p_null:.3f}^years).\n"
+                    f"It doesn't rise by {p_null:.1%} a year and reach 100%: random picks can repeat, so each year adds\n"
+                    f"{p_null:.1%} of those not yet picked: {1 - (1 - p_null) ** 5:.0%} after 5 years, "
+                    f"{1 - (1 - p_null) ** 10:.0%} after 10, {1 - (1 - p_null) ** 21:.0%} after 21.",
                     (yrs[i], cum[i, -1]), xytext=(yrs[0] + 3.2, 0.10), fontsize=7.5, ha="left", va="bottom", bbox=box,
                     arrowprops=dict(arrowstyle="->", color="#222", lw=0.8))
         one = d[(d.year == yrs[-1]) & (d.years_before_in_top10 == "1")].share_of_cases.iloc[0]
