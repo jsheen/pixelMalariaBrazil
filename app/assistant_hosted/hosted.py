@@ -7,6 +7,8 @@ What this adds around the local server (imported as is; nothing in it is edited)
 - a daily cap on questions (ASSISTANT_DAILY_LIMIT, default 60, all visitors together; resets at midnight UTC)
 - listening on 0.0.0.0:$PORT (default 8080) instead of 127.0.0.1, and a few security headers
 - discussions under $ASSISTANT_DISC_DIR (default /disc, a Fly volume), one folder per visitor name
+- a usage log (names, page opens, questions; no question text) and /usage, a short summary for the owner only:
+  it needs the password and ?key=$ASSISTANT_ADMIN_TOKEN (app/assistant_hosted/usage.sh fetches it)
 """
 import base64
 import hashlib
@@ -39,10 +41,62 @@ me = threading.local()          # the visitor of the request this thread is serv
 count_lock = threading.Lock()
 
 
-def visitor_dir():
+def visitor_slug():
     name = getattr(me, "name", "") or "guest"
-    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:40] or "guest"
-    return DISC_ROOT / slug
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:40] or "guest"
+
+
+def visitor_dir():
+    return DISC_ROOT / visitor_slug()
+
+
+# ---------- usage log: who opened the page and asked questions, when (no question text)
+ADMIN_TOKEN = os.environ.get("ASSISTANT_ADMIN_TOKEN", "")
+USAGE_FILE = DISC_ROOT / "_usage.json"
+usage_lock = threading.Lock()
+
+
+def record(kind):
+    """kind: "visit" (the page was opened) or "question"."""
+    now, day = time.time(), time.strftime("%Y-%m-%d", time.gmtime())
+    who = visitor_slug()
+    with usage_lock:
+        try:
+            u = json.loads(USAGE_FILE.read_text())
+        except Exception:
+            u = {"names": {}, "days": {}}
+        n = u["names"].setdefault(who, {"first": now, "last": now, "visits": 0, "questions": 0})
+        d = u["days"].setdefault(day, {"visits": 0, "questions": 0, "names": []})
+        n["last"] = now
+        n[kind + "s"] += 1
+        d[kind + "s"] += 1
+        if who not in d["names"]:
+            d["names"].append(who)
+        DISC_ROOT.mkdir(parents=True, exist_ok=True)
+        tmp = USAGE_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(u))
+        tmp.replace(USAGE_FILE)
+
+
+def usage_summary():
+    try:
+        u = json.loads(USAGE_FILE.read_text())
+    except Exception:
+        return "No visits recorded yet."
+    today = time.strftime("%Y-%m-%d", time.gmtime())
+    week = {time.strftime("%Y-%m-%d", time.gmtime(time.time() - 86400 * i)) for i in range(7)}
+    t = u["days"].get(today, {"visits": 0, "questions": 0, "names": []})
+    wk = [u["days"][d] for d in week if d in u["days"]]
+    wnames = {x for d in wk for x in d["names"]}
+    since = time.strftime("%Y-%m-%d", time.gmtime(min(n["first"] for n in u["names"].values())))
+    line = (f"Today: {len(t['names'])} names, {t['visits']} page opens, {t['questions']} questions (cap {LIMIT}). "
+            f"Last 7 days: {len(wnames)} names, {sum(d['visits'] for d in wk)} opens, {sum(d['questions'] for d in wk)} questions. "
+            f"Since {since}: {len(u['names'])} names.")
+    rows = sorted(u["names"].items(), key=lambda kv: -kv[1]["last"])
+    return line + "\n\n" + "\n".join(
+        f"  {k}: last {time.strftime('%Y-%m-%d %H:%M', time.gmtime(v['last']))} UTC, "
+        f"{v['visits']} opens, {v['questions']} questions, first {time.strftime('%Y-%m-%d', time.gmtime(v['first']))}"
+        for k, v in rows)
 
 
 # the server's discussion store, pointed at the visitor's own folder (the server looks these up at call time)
@@ -135,8 +189,18 @@ class Hosted(server.H):
         return True
 
     def do_GET(self):
-        if self.authed() and not self.starting():
-            super().do_GET()
+        if not self.authed() or self.starting():
+            return
+        path = self.path.split("?")[0]
+        if path == "/usage":                       # owner only: also needs the admin token
+            key = dict(x.split("=", 1) for x in (self.path.split("?", 1) + [""])[1].split("&") if "=" in x).get("key", "")
+            if not ADMIN_TOKEN or not hmac.compare_digest(hashlib.sha256(key.encode()).digest(),
+                                                          hashlib.sha256(ADMIN_TOKEN.encode()).digest()):
+                return self.send(404, {"error": "not found"})
+            return self.send(200, (usage_summary() + "\n").encode(), "text/plain; charset=utf-8")
+        if path in ("/", "/index.html"):
+            record("visit")
+        super().do_GET()
 
     def do_DELETE(self):
         if self.authed() and not self.starting():
@@ -152,7 +216,9 @@ class Hosted(server.H):
         if not 0 <= size <= MAX_BODY:     # a question and the map state are a few KB; refuse anything huge or malformed
             self.close_connection = True
             return self.send(413, {"error": "Request too large."})
-        if self.path.split("?")[0] == "/api/ask" and not take_question():
+        if self.path.split("?")[0] == "/api/ask" and take_question():
+            record("question")
+        elif self.path.split("?")[0] == "/api/ask":
             self.send_response(200)
             self.send_header("Content-Type", "application/x-ndjson")
             self.end_headers()

@@ -39,5 +39,11 @@ if ! fly secrets list -a $APP_NAME 2>/dev/null | grep -q ASSISTANT_PASSWORD; the
   security add-generic-password -U -a "$USER" -s aliado-hosted-password -w "$PW"
   echo "Password saved in the Keychain (service aliado-hosted-password)."
 fi
+if ! fly secrets list -a $APP_NAME 2>/dev/null | grep -q ASSISTANT_ADMIN_TOKEN; then   # for the owner's /usage summary
+  TOK="$(openssl rand -hex 16)"
+  printf 'ASSISTANT_ADMIN_TOKEN=%s\n' "$TOK" | fly secrets import -a $APP_NAME --stage
+  security add-generic-password -U -a "$USER" -s aliado-hosted-admin -w "$TOK"
+  echo "Usage-summary key saved in the Keychain (service aliado-hosted-admin)."
+fi
 fly deploy -a $APP_NAME --ha=false
 echo "Live at https://$APP_NAME.fly.dev  (any name + the password: security find-generic-password -s aliado-hosted-password -w)"
