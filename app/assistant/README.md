@@ -33,3 +33,27 @@ zsh app/assistant/start.sh     # starts the server with that key and opens http:
 
 Privacy: questions, public outputs and the risk-factor multipliers above go to the Anthropic API. Discussions saved before the switch to public
 data (in `app/data/assistant_discussions/`) may hold private numbers: delete them.
+
+## To do: weekly transformer risk factors
+
+The weekly transformer still shows one approximate combined bar ("Recent cases, cases nearby, forest, population and
+mining"), where the other three runs show one bar per input. Its breakdown on the real-time inputs needs the weekly
+panel (1.7 GB), which is too big for an 8 GB laptop alongside everything else, so it runs on the cluster:
+
+1. `squeue -u jsheen` on the cluster: no running job may be reading the files copied in step 2.
+2. From the laptop, copy the script, the job and the weekly real-time inputs (~150 MB):
+   ```
+   rsync -avR app/assistant/explain_realtime_dl.py cluster/assistant/explain_realtime_dl_weekly.sh jsheen@login.rc.fas.harvard.edu:pixelMalariaBrazil/
+   rsync -av ~/pixelMalariaBrazil_secrets/realtime_weekly/{transformer_cases_2024.csv.gz,transformer_layers_2024.csv.gz,transformer_defo_2024.csv.gz,mining_realtime_2024.csv.gz,mining_realtime_lookback_2024.csv.gz,neighbour_features_realtime_2024_4wk.npz,entered_share_2024.csv} jsheen@login.rc.fas.harvard.edu:pixelMalariaBrazil_secrets/realtime_weekly/
+   ```
+3. On the cluster: `cd ~/pixelMalariaBrazil && mkdir -p logs && sbatch cluster/assistant/explain_realtime_dl_weekly.sh`
+   (uses the run's own panel at its saved cluster path; check `logs/explain_rt_dlw_<job>.out` for the line comparing
+   the base predictions with `realtime_2024/All_predictions.csv.gz`: the difference should be ~0).
+4. Back on the laptop:
+   ```
+   rsync -av jsheen@login.rc.fas.harvard.edu:pixelMalariaBrazil_secrets/realtime_weekly/explain_realtime_dl_weekly.npz ~/pixelMalariaBrazil_secrets/realtime_weekly/
+   /opt/anaconda3/envs/malaria-dl/bin/python app/assistant/explain_realtime_dl.py --weekly --run x \
+       --from-npz ~/pixelMalariaBrazil_secrets/realtime_weekly/explain_realtime_dl_weekly.npz
+   ```
+   This writes `app/data/weekly/realtime_parts_dl_mining.js`; restart the server and the weekly transformer panel
+   shows one bar per input group. The monthly version of this round trip was checked to give a byte-identical file.
