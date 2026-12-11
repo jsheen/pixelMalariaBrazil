@@ -108,7 +108,9 @@ header h1.brand{font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georg
 .m .b h4{margin:14px 0 6px;font-size:14px}
 .m .b code{background:var(--panel2);padding:1px 5px;border-radius:4px;font-size:12px}
 .munflash{stroke-opacity:1;fill-opacity:.16}   /* highlighted municipality: a steady white shade, no pulse */
-.selmark{position:relative;pointer-events:none}
+.selmark{position:relative;pointer-events:none;transition:opacity .15s ease}
+/* while the map zooms, the dots (canvas) are only stretched until they're redrawn at the end: hide the rings meanwhile */
+#map.zooming .selmark{opacity:0;transition:none}
 .selmark .ring{position:absolute;left:-13px;top:-13px;width:26px;height:26px;border-radius:50%;border:2.5px solid #fff;box-shadow:0 0 0 2px rgba(8,17,39,.6)}
 .selmark .ring::after{content:"";position:absolute;inset:-3px;border-radius:50%;border:2px solid #fff;animation:ping 1.6s ease-out infinite}
 .selmark .code{position:absolute;left:16px;top:-11px;white-space:nowrap;font-size:12px;font-weight:700;color:#081127;background:#fff;border-radius:6px;padding:2px 7px;box-shadow:0 2px 6px rgba(0,0,0,.4)}
@@ -455,6 +457,8 @@ const bgStyle = () => { const z = map.getZoom();
 const bgR = () => bgStyle()[0];
 // yellow targets also shrink when zoomed out (with a thin dark edge), so neighbouring targets stay separate dots
 const tgR = () => { const z = map.getZoom(); return z >= 8 ? 5 : z >= 7 ? 4.5 : z >= 6 ? 3.8 : 3.2; };
+map.on("zoomstart", () => $("map").classList.add("zooming"));
+map.on("zoomend", () => requestAnimationFrame(() => requestAnimationFrame(() => $("map").classList.remove("zooming"))));
 map.on("zoomend", () => { const [r, o] = bgStyle();
   if (bgMarkers.length && bgMarkers[0].getRadius() !== r) bgMarkers.forEach(m => { m.setRadius(r); m.setStyle({ fillOpacity: o }); });
   const tr = tgR(); layer.eachLayer(m => { if (m.options.tgt && m.getRadius() !== tr) m.setRadius(tr); }); });
