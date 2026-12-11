@@ -255,7 +255,7 @@ def test_unknown_routes(base):
 # =================================================================== no leaks
 LEAK_PATHS = ["/", "/api/meta?freq=weekly", f"/api/targets?freq=weekly&model={q(W_INLA)}&month=20&state=&budget=300",
               f"/api/why?freq=weekly&model={q(W_INLA)}&month=20&state=&locality=L14288", "/api/discussions",
-              "/api/nope", "/api/discussions/" + "f" * 32, "/usage", "/usage?key=wrong"]
+              "/api/nope", "/usage", "/usage?key=wrong"]
 
 
 @pytest.mark.parametrize("path", LEAK_PATHS)
@@ -276,27 +276,57 @@ def test_no_case_counts_in_target_list(base):
 
 
 # =================================================================== visitors and the daily cap
-@local_only
-def test_visitors_cannot_see_each_others_discussions(site, base):
-    did = uuid.uuid4().hex
-    (site["disc"] / "alice").mkdir(parents=True, exist_ok=True)
-    f = site["disc"] / "alice" / f"{did}.json"
-    f.write_text(json.dumps({"id": did, "title": "alice's plan", "updated": time.time(), "settings": {}, "display": []}))
-    ids = lambda who: [d["id"] for d in json.loads(req(base, "/api/discussions", user=who)[2])]
-    assert did in ids("Alice")                        # names are case-insensitive
-    assert did not in ids("bob") and did not in ids("")
-    assert req(base, f"/api/discussions/{did}", user="bob")[0] in (400, 404)
-    req(base, f"/api/discussions/{did}", method="DELETE", user="bob")
-    assert f.exists(), "bob deleted alice's discussion"
-    assert req(base, f"/api/discussions/{did}", user="alice")[0] == 200
+def key_files(disc, key_hex):
+    """The folder and cipher hosted.py derives from a browser key (same formulas)."""
+    import hashlib
+    from cryptography.fernet import Fernet
+    k = bytes.fromhex(key_hex)
+    folder = disc / ("k-" + hashlib.sha256(b"aliado-dir:" + k).hexdigest()[:32])
+    return folder, Fernet(base64.urlsafe_b64encode(hashlib.sha256(b"aliado-enc:" + k).digest()))
+
+
+KEY_A, KEY_B = uuid.uuid4().hex + uuid.uuid4().hex, uuid.uuid4().hex + uuid.uuid4().hex
+
+
+def test_page_gives_each_browser_a_key(base):
+    st, _, b, _ = req(base, "/")
+    assert st == 200 and b"aliadoKey" in b and b"X-Aliado-Key" in b and b"crypto.getRandomValues" in b
 
 
 @local_only
-def test_visitor_names_cannot_escape_the_folder(site, base):
-    for name in ["../../etc", "..", "/", "a/../../b", "<script>"]:
-        req(base, "/api/discussions", user=name)
-    escaped = [p for p in site["disc"].parent.glob("*") if p.name in ("etc", "b")]
-    assert not escaped and all(p.parent == site["disc"] for p in site["disc"].glob("*/"))
+def test_discussions_private_to_the_browser(site, base):
+    """Only the browser holding the key can list, open or delete its discussions; the file on disk is encrypted."""
+    did, title = uuid.uuid4().hex, "alice's secret plan " + uuid.uuid4().hex[:6]
+    folder, f = key_files(site["disc"], KEY_A)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{did}.bin"
+    path.write_bytes(f.encrypt(json.dumps({"id": did, "title": title, "updated": time.time(), "settings": {},
+                                           "display": [], "api": []}).encode()))
+    assert title.encode() not in path.read_bytes()                     # encrypted at rest
+    ids = lambda key, who="alice": [d["id"] for d in json.loads(req(base, "/api/discussions", user=who,
+                                                                    headers={"X-Aliado-Key": key})[2])]
+    assert did in ids(KEY_A) and did in ids(KEY_A, who="anyone")      # the key, not the name, opens them
+    assert did not in ids(KEY_B, who="alice")                          # same name, other browser: nothing
+    assert req(base, "/api/discussions", user="alice")[0] == 400       # no key: refused
+    st, _, b, _ = req(base, f"/api/discussions/{did}", headers={"X-Aliado-Key": KEY_B})
+    assert st in (400, 404) and title.encode() not in b
+    req(base, f"/api/discussions/{did}", method="DELETE", headers={"X-Aliado-Key": KEY_B})
+    st, _, b, _ = req(base, f"/api/discussions/{did}", headers={"X-Aliado-Key": KEY_A})
+    assert st == 200 and json.loads(b)["title"] == title and "api" not in json.loads(b)
+    assert req(base, f"/api/discussions/{did}", method="DELETE", headers={"X-Aliado-Key": KEY_A})[0] == 200
+    assert not path.exists()
+
+
+@pytest.mark.parametrize("key", ["../../etc", "0" * 63, "g" * 64, "0" * 65, "", "0" * 64 + "/.."])
+def test_bad_browser_keys_refused(base, key):
+    st, _, _, _ = req(base, "/api/discussions", headers={"X-Aliado-Key": key} if key else None)
+    assert st == 400
+
+
+@local_only
+def test_question_without_key_is_refused_before_counting(base):
+    st, _, b, _ = req(base, "/api/ask", method="POST", body={"question": "x"})
+    assert st == 400 and "key" in json.loads(b)["error"]
 
 
 @local_only
@@ -305,7 +335,7 @@ def test_daily_question_cap(base):
     body = {"question": "test", "settings": {"freq": "weekly", "month": 20}}
     out = []
     for _ in range(LIMIT + 1):
-        st, _, b, _ = req(base, "/api/ask", method="POST", body=body, timeout=120)
+        st, _, b, _ = req(base, "/api/ask", method="POST", body=body, timeout=120, headers={"X-Aliado-Key": KEY_A})
         out.append(json.loads(b.decode().strip().splitlines()[-1]))
     assert all(o["type"] == "error" for o in out)
     assert "limit" not in out[0]["error"].lower()             # the first ones fail at the (fake) API, not the cap

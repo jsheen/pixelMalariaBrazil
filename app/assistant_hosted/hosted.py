@@ -6,7 +6,9 @@ What this adds around the local server (imported as is; nothing in it is edited)
 - a password (HTTP Basic: any name, the shared password); the name keeps each visitor's discussions apart
 - a daily cap on questions (ASSISTANT_DAILY_LIMIT, default 60, all visitors together; resets at midnight UTC)
 - listening on 0.0.0.0:$PORT (default 8080) instead of 127.0.0.1, and a few security headers
-- discussions under $ASSISTANT_DISC_DIR (default /disc, a Fly volume), one folder per visitor name
+- private discussions: each browser makes a random key (kept in its localStorage, sent as X-Aliado-Key, never
+  stored on the server); its discussions are saved encrypted with it, in a folder named from a hash of it, under
+  $ASSISTANT_DISC_DIR (default /disc, a Fly volume). Without that browser nobody (the owner included) can read them.
 - a usage log (names, page opens, questions; no question text) and /usage, a short summary for the owner only:
   it needs the password and ?key=$ASSISTANT_ADMIN_TOKEN (app/assistant_hosted/usage.sh fetches it)
 """
@@ -44,10 +46,6 @@ count_lock = threading.Lock()
 def visitor_slug():
     name = getattr(me, "name", "") or "guest"
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:40] or "guest"
-
-
-def visitor_dir():
-    return DISC_ROOT / visitor_slug()
 
 
 # ---------- usage log: who opened the page and asked questions, when (no question text)
@@ -99,28 +97,81 @@ def usage_summary():
         for k, v in rows)
 
 
-# the server's discussion store, pointed at the visitor's own folder (the server looks these up at call time)
+# ---------- private discussions: encrypted with the visitor's browser key (sent with each request, never stored)
+from cryptography.fernet import Fernet, InvalidToken  # noqa: E402
+
+KEY_SCRIPT = (b"<script>(()=>{let k=localStorage.getItem('aliadoKey');if(!/^[0-9a-f]{64}$/.test(k||'')){"
+              b"const a=new Uint8Array(32);crypto.getRandomValues(a);k=[...a].map(b=>b.toString(16).padStart(2,'0')).join('');"
+              b"localStorage.setItem('aliadoKey',k)}const f=window.fetch;window.fetch=(u,o={})=>{if(String(u).startsWith('/api/'))"
+              b"o={...o,headers:{...(o.headers||{}),'X-Aliado-Key':k}};return f(u,o)}})();</script>")
+
+
+class NoKey(ValueError):
+    pass
+
+
+def browser_key():
+    k = getattr(me, "key", "")
+    if not re.fullmatch(r"[0-9a-f]{64}", k or ""):
+        raise NoKey("This browser has no private key for discussions: reload the page.")
+    return bytes.fromhex(k)
+
+
+def key_dir():
+    return DISC_ROOT / ("k-" + hashlib.sha256(b"aliado-dir:" + browser_key()).hexdigest()[:32])
+
+
+def fernet():
+    return Fernet(base64.urlsafe_b64encode(hashlib.sha256(b"aliado-enc:" + browser_key()).digest()))
+
+
+class EncFile:
+    """Stands in for the server's discussion Path: same read/write/unlink calls, encrypted on disk."""
+    def __init__(self, p):
+        self.p = p
+
+    def exists(self):
+        return self.p.exists()
+
+    def read_text(self, encoding="utf-8"):
+        try:
+            return fernet().decrypt(self.p.read_bytes()).decode(encoding)
+        except (FileNotFoundError, InvalidToken):
+            raise ValueError("no such discussion")
+
+    def write_text(self, text, encoding="utf-8"):
+        self.p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.p.with_suffix(".tmp")
+        tmp.write_bytes(fernet().encrypt(text.encode(encoding)))
+        tmp.replace(self.p)
+
+    def unlink(self, missing_ok=False):
+        self.p.unlink(missing_ok=missing_ok)
+
+
 def disc_path(did):
     if not re.fullmatch(r"[0-9a-f]{32}", did or ""):
         raise ValueError("bad discussion id")
-    return visitor_dir() / f"{did}.json"
+    return EncFile(key_dir() / f"{did}.bin")
 
 
 def save(d):
-    visitor_dir().mkdir(parents=True, exist_ok=True)
-    disc_path(d["id"]).write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
-
-
-_listing = server.listing
-
-
-_list_lock = threading.Lock()
+    disc_path(d["id"]).write_text(json.dumps(d, ensure_ascii=False))
 
 
 def listing():
-    with _list_lock:                # listing() reads the folder from DISC: point it at this visitor's, one at a time
-        server.DISC = visitor_dir()
-        return _listing()
+    """As server.listing(), over this browser's encrypted discussions."""
+    out, folder = [], key_dir()
+    for p in folder.glob("*.bin") if folder.exists() else []:
+        try:
+            d = json.loads(EncFile(p).read_text())
+            st = d.get("settings", {})
+            out.append({"id": d["id"], "title": d["title"], "updated": d.get("updated", 0),
+                        "meta": f"{server.MONTHS[st.get('month', 1) - 1]} · {st.get('state') or 'all states'}",
+                        "month": st.get("month", 1), "state": st.get("state") or "", "freq": st.get("freq") or "monthly"})
+        except Exception:
+            continue
+    return sorted(out, key=lambda x: -x["updated"])
 
 
 server.disc_path, server.save, server.listing = disc_path, save, listing
@@ -147,6 +198,8 @@ def take_question():
 class Hosted(server.H):
     def send(self, code, body, ctype="application/json"):
         b = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode()
+        if code == 200 and ctype.startswith("text/html") and self.path.split("?")[0] in ("/", "/index.html"):
+            b = b.replace(b"<head>", b"<head>" + KEY_SCRIPT, 1)      # the browser's private key for discussions
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(b)))
@@ -170,6 +223,7 @@ class Hosted(server.H):
                 name, pw = "", ""
             if hmac.compare_digest(hashlib.sha256(pw.encode()).digest(), hashlib.sha256(PASSWORD.encode()).digest()):
                 me.name = name.strip()
+                me.key = (self.headers.get("X-Aliado-Key") or "").strip().lower()
                 return True
         time.sleep(1)                    # slows password guessing
         self.send_response(401)
@@ -216,6 +270,11 @@ class Hosted(server.H):
         if not 0 <= size <= MAX_BODY:     # a question and the map state are a few KB; refuse anything huge or malformed
             self.close_connection = True
             return self.send(413, {"error": "Request too large."})
+        if self.path.split("?")[0] == "/api/ask":
+            try:
+                browser_key()             # check before spending a question: the answer must be saved privately
+            except NoKey as e:
+                return self.send(400, {"error": str(e)})
         if self.path.split("?")[0] == "/api/ask" and take_question():
             record("question")
         elif self.path.split("?")[0] == "/api/ask":
