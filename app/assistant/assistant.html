@@ -107,8 +107,7 @@ header h1.brand{font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georg
 .tbl td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .m .b h4{margin:14px 0 6px;font-size:14px}
 .m .b code{background:var(--panel2);padding:1px 5px;border-radius:4px;font-size:12px}
-.munflash{animation:munpulse 1.6s ease-in-out infinite}
-@keyframes munpulse{0%,100%{stroke-opacity:1;fill-opacity:.16}50%{stroke-opacity:.25;fill-opacity:.03}}
+.munflash{stroke-opacity:1;fill-opacity:.16}   /* highlighted municipality: a steady white shade, no pulse */
 .selmark{position:relative;pointer-events:none}
 .selmark .ring{position:absolute;left:-13px;top:-13px;width:26px;height:26px;border-radius:50%;border:2.5px solid #fff;box-shadow:0 0 0 2px rgba(8,17,39,.6)}
 .selmark .ring::after{content:"";position:absolute;inset:-3px;border-radius:50%;border:2px solid #fff;animation:ping 1.6s ease-out infinite}
@@ -444,11 +443,11 @@ function drawMining() {
 }
 $("mineTog").onchange = drawMining;
 // municipality and state boundaries (same files as the targeting page)
-// municipalities an answer names pulse on the map (SVG, so the outline can be animated)
+// municipalities an answer names are shaded white on the map
 let MUNI_GJ = null, munis = [];
 const muniFlash = L.geoJSON(null, { renderer: L.svg(), interactive: false,
   style: { className: "munflash", color: "#ffffff", weight: 2, fillColor: "#ffffff", fillOpacity: .08 } }).addTo(map);
-// the selected locality's municipality pulses with it; both stop only when the locality is clicked again
+// the selected locality's municipality is shaded with it; both stop only when the locality is clicked again
 const selFlash = L.geoJSON(null, { renderer: L.svg(), interactive: false,
   style: { className: "munflash", color: "#ffffff", weight: 2, fillColor: "#ffffff", fillOpacity: .08 } }).addTo(map);
 let pinned = [];      // every locality clicked on: it and its municipality pulse until it is clicked again
@@ -666,7 +665,7 @@ map.on("click", e => { unflash(e.latlng); });
 $("tlist").onclick = e => { const b = e.target.closest("button[data-l]"); if (!b) return;
   if (pinned.includes(b.dataset.l)) { unpin(b.dataset.l); return; }
   const t = targets.find(x => x.locality === b.dataset.l); if (!t) return;
-  // show the locality inside its whole municipality, so the municipality's pulse is visible too
+  // show the locality inside its whole municipality, so the municipality's shade is visible too
   const code = LOCS.code[idxOf.get(t.locality)], f = MUNI_GJ && MUNI_GJ.features.filter(x => Math.floor(+x.properties.code_muni / 10) === code);
   if (f && f.length) map.fitBounds(L.geoJSON({ type: "FeatureCollection", features: f }).getBounds().pad(0.08), { maxZoom: 11, animate: false });
   else map.setView([t.lat, t.lon], 11, { animate: false });

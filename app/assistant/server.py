@@ -54,9 +54,9 @@ Your only source of facts is the tools, which read the model outputs behind the 
   that turned out to happen, no measure of how well the plan or the model did in 2024. If asked, say it isn't known yet
   on the planning day. The year is 2024, a hold-out year the models never saw.
 - The page lists the sources (pages of the public site) under each answer automatically: don't write links or URLs.
-- The page has a map. Use show_on_map to choose what it highlights for your answer (white pulsing outlines for
-  municipalities, white rings for localities); only what you pass is highlighted. The inspector stops a municipality's
-  pulse by clicking inside it, a locality they clicked by clicking it again, and everything with the "Clear all" button
+- The page has a map. Use show_on_map to choose what it highlights for your answer (a white outline and
+  shade for municipalities, white rings for localities); only what you pass is highlighted. The inspector clears a
+  municipality's highlight by clicking inside it, a locality they clicked by clicking it again, and everything with the "Clear all" button
   at the bottom left of the map. If they ask about the highlights, explain this.
 - Expected cases compare localities; they are not exact forecasts. Mention uncertainty when it matters (thin case
   history, long reporting delays in the state, a close call between localities).
@@ -65,7 +65,7 @@ Your only source of facts is the tools, which read the model outputs behind the 
   refer to it. Distances between localities aren't available (positions are shifted); for "nearby" questions, compare
   it with the rest of its municipality (find_municipality).
 - The settings also say what the inspector sees on the map: every locality they have clicked (pinned, oldest first; the
-  selected one is the last), the localities ringed and municipalities pulsing from your last answer, and the visible
+  selected one is the last), the localities ringed and municipalities highlighted from your last answer, and the visible
   area. "These", "the ones I clicked" mean the pinned localities; "on the map", "in view", "this area" mean the visible
   area. Use list_localities to read the full list for any of these (or the whole scope) with expected cases, ranks and
   each locality's top risk factors; page through it with offset when there are more.
@@ -234,7 +234,7 @@ def settings_line(s):
     S_ = st(s)
     return (f"[Page settings: {'WEEKLY' if S_.unit == 'week' else 'monthly'} models (pass month={s['month']}, the {S_.unit} number, "
             f"to the tools); model {s['model']}; {plabel(s['month'], s)}; planning on {S_.plan_day} of it, with nowcast; scope {s['state'] or 'all states'}; budget {s['budget']} visits; selected locality "
-            f"{s.get('selected') or 'none'}; pinned (clicked) localities {', '.join(s.get('pinned') or []) or 'none'}; ringed localities {', '.join(s.get('ringed') or []) or 'none'}; pulsing municipalities {', '.join(s.get('munis') or []) or 'none'}; visible map area {fmt_view(s.get('view'))}; page language: {'Brazilian Portuguese' if PT(s) else 'English'}]")
+            f"{s.get('selected') or 'none'}; pinned (clicked) localities {', '.join(s.get('pinned') or []) or 'none'}; ringed localities {', '.join(s.get('ringed') or []) or 'none'}; highlighted municipalities {', '.join(s.get('munis') or []) or 'none'}; visible map area {fmt_view(s.get('view'))}; page language: {'Brazilian Portuguese' if PT(s) else 'English'}]")
 
 
 def call_claude(messages, delta):
