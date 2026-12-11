@@ -785,13 +785,19 @@ function setStatus(t) {
   if (live) live.remove();
   if (think) think.parentElement.hidden = false; const el = $("status"); if (!el || el.textContent === t) return;
   el.textContent = t; el.classList.remove("swap"); void el.offsetWidth; el.classList.add("swap"); }
+// what the inspector sees on the map, sent with each question: clicked localities, highlights and the visible area
+function mapState() {
+  const b = map.getBounds();
+  return { pinned: pinned.slice(-50), ringed: (focus || []).slice(0, 50), munis: (munis || []).slice(0, 50),
+           view: { south: b.getSouth(), west: b.getWest(), north: b.getNorth(), east: b.getEast(), zoom: map.getZoom() } };
+}
 async function ask(q) {
   q = q.trim(); if (!q || busy) return;
   busy = true; $("send").disabled = true; $("q").value = ""; fit();
   follow = true; showThread({ pending: q });
   try {
     const r = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ discussion: cur && cur.id, question: q, settings: { ...S, lang: LANG } }) });
+      body: JSON.stringify({ discussion: cur && cur.id, question: q, settings: { ...S, lang: LANG, ...mapState() } }) });
     if (!r.ok || !r.body) { const d = await r.json().catch(() => ({})); throw new Error(d.error || t("failed")); }
     // progress arrives as one JSON object per line: {type: "step"}, then {type: "done"} or {type: "error"}
     const rd = r.body.getReader(), dec = new TextDecoder(); let buf = "", done = null;

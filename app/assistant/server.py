@@ -64,6 +64,11 @@ Your only source of facts is the tools, which read the model outputs behind the 
 - The settings may name a selected locality (the one the inspector clicked on the map). "This locality" and "here"
   refer to it. Distances between localities aren't available (positions are shifted); for "nearby" questions, compare
   it with the rest of its municipality (find_municipality).
+- The settings also say what the inspector sees on the map: every locality they have clicked (pinned, oldest first; the
+  selected one is the last), the localities ringed and municipalities pulsing from your last answer, and the visible
+  area. "These", "the ones I clicked" mean the pinned localities; "on the map", "in view", "this area" mean the visible
+  area. Use list_localities to read the full list for any of these (or the whole scope) with expected cases, ranks and
+  each locality's top risk factors; page through it with offset when there are more.
 
 Answer like a colleague in the field: lead with the recommendation, then the two or three reasons that matter, in plain
 words. Keep it short (under about 150 words unless asked for more). Reply in the page language from the settings
@@ -94,6 +99,19 @@ TOOLS = [
                                                        "n": {"type": "integer", "minimum": 1, "maximum": 30},
                                                        "model": MODEL_PROP},
                       "required": ["name", "month"]}},
+    {"name": "list_localities",
+     "description": "The full list of localities in an area, by expected cases: rank in the scope, code, state, municipality, "
+                    "expected cases and the strongest risk factors vs a typical locality. Area: the scope (state or all "
+                    "states), narrowed to the map's visible area (in_view), a municipality, and/or a list of codes (e.g. the "
+                    "pinned ones). Up to 300 rows per call; use offset for more.",
+     "input_schema": {"type": "object", "properties": {
+         "month": MONTH_PROP, "state": STATE_PROP, "model": MODEL_PROP,
+         "in_view": {"type": "boolean", "description": "Only localities inside the map's visible area."},
+         "municipality": {"type": "string"},
+         "localities": {"type": "array", "items": {"type": "string"}, "description": "Only these codes."},
+         "n": {"type": "integer", "minimum": 1, "maximum": 300}, "offset": {"type": "integer", "minimum": 0},
+         "factors": {"type": "integer", "minimum": 0, "maximum": 8, "description": "Risk factors per locality (default 3)."}},
+                      "required": ["month"]}},
     {"name": "show_on_map",
      "description": "Choose what the page's map highlights for your answer: the municipalities and localities you are "
                     "recommending or asking the inspector to look at (e.g. for 'top 3 municipalities', exactly those 3). "
@@ -116,6 +134,9 @@ for _t in TOOLS:
 SOURCE = {"top_localities": lambda a: f"top_localities({a.get('state') or 'all states'}, {a['month']}, {a.get('n', 20)})",
           "get_locality": lambda a: f"get_locality({a['locality']}, {a['month']})",
           "find_municipality": lambda a: f"find_municipality({a['name']})",
+          "list_localities": lambda a: "list_localities(" + ", ".join(x for x in [a.get('state') or 'all states',
+              'map view' if a.get('in_view') else '', a.get('municipality') or '',
+              f"{len(a['localities'])} codes" if a.get('localities') else ''] if x) + ")",
           "nearby_localities": lambda a: f"nearby_localities({a['locality']}, {a.get('radius_km', 10)} km)",
           "state_delays": lambda a: f"state_delays({a.get('state') or 'all'})"}
 MAP_TOOL = "show_on_map"         # not a lookup: no source chip, no link
@@ -164,6 +185,13 @@ def run_tool(name, args, s=None):
     if name == "top_localities":
         r = store.top_localities(args["month"], args.get("state"), args.get("n", 20), args.get("model"))
         return r, [x["locality"] for x in r["rows"][:15]]
+    if name == "list_localities":
+        v = (s or {}).get("view") if args.get("in_view") else None
+        if args.get("in_view") and not v:
+            raise ValueError("The map's visible area wasn't sent with this question.")
+        r = store.list_localities(args["month"], args.get("state"), args.get("model"), v, args.get("municipality"),
+                                  args.get("localities"), args.get("n", 100), args.get("offset", 0), args.get("factors", 3))
+        return r, [x["locality"] for x in r["rows"][:15]]
     if name == "get_locality":
         r = store.get_locality(args["locality"], args["month"], args.get("state"), args.get("model"))
         return r, [r["locality"]]
@@ -196,11 +224,17 @@ def save(d):
     disc_path(d["id"]).write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
 
 
+def fmt_view(v):
+    if not v:
+        return "unknown"
+    return f"lat {v['south']:.2f} to {v['north']:.2f}, lon {v['west']:.2f} to {v['east']:.2f} (zoom {v['zoom']:g}; list_localities in_view=true)"
+
+
 def settings_line(s):
     S_ = st(s)
     return (f"[Page settings: {'WEEKLY' if S_.unit == 'week' else 'monthly'} models (pass month={s['month']}, the {S_.unit} number, "
             f"to the tools); model {s['model']}; {plabel(s['month'], s)}; planning on {S_.plan_day} of it, with nowcast; scope {s['state'] or 'all states'}; budget {s['budget']} visits; selected locality "
-            f"{s.get('selected') or 'none'}; page language: {'Brazilian Portuguese' if PT(s) else 'English'}]")
+            f"{s.get('selected') or 'none'}; pinned (clicked) localities {', '.join(s.get('pinned') or []) or 'none'}; ringed localities {', '.join(s.get('ringed') or []) or 'none'}; pulsing municipalities {', '.join(s.get('munis') or []) or 'none'}; visible map area {fmt_view(s.get('view'))}; page language: {'Brazilian Portuguese' if PT(s) else 'English'}]")
 
 
 def call_claude(messages, delta):
@@ -293,6 +327,21 @@ def listing():
             except Exception:
                 continue
     return sorted(out, key=lambda x: -x["updated"])
+
+
+def codes(x):
+    """Locality codes from the page, cleaned (at most 50)."""
+    out = [re.sub(r"[^A-Za-z0-9]", "", str(c))[:12].upper() for c in (x or [])[:50]]
+    return [c for c in out if c]
+
+
+def view(v):
+    """The map's visible area from the page, or None."""
+    try:
+        v = {k: float(v[k]) for k in ("south", "west", "north", "east", "zoom")}
+        return v if v["south"] <= v["north"] and v["west"] <= v["east"] else None
+    except Exception:
+        return None
 
 
 class H(BaseHTTPRequestHandler):
@@ -393,7 +442,11 @@ class H(BaseHTTPRequestHandler):
             s = {"freq": fr, "model": s.get("model") or stores[fr].labels[stores[fr].model_index(None)], "month": int(s.get("month") or 1),
                  "state": s.get("state") or "", "budget": int(s.get("budget") or 100),
                  "selected": re.sub(r"[^A-Za-z0-9]", "", str(s.get("selected") or ""))[:12],
-                 "lang": "pt" if s.get("lang") == "pt" else "en"}
+                 "lang": "pt" if s.get("lang") == "pt" else "en",
+                 "pinned": codes(s.get("pinned")), "ringed": codes(s.get("ringed")),
+                 "munis": [stores[fr].mun_name.get(int(c), str(c)) for c in (s.get("munis") or [])[:50]
+                           if str(c).isdigit()],
+                 "view": view(s.get("view"))}
         except Exception as e:
             return self.send(400, {"error": str(e)})
         # stream progress, one JSON object per line: {"type": "step"} ..., then {"type": "done"} or {"type": "error"}

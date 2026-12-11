@@ -297,6 +297,42 @@ class Store:
                 "expected_cases_in_list": r2(e[o[:n]].sum(), 1), "expected_cases_in_scope": r2(e[o].sum(), 1),
                 "rows": rows}
 
+    def list_localities(self, month, state=None, model=None, bounds=None, municipality=None, codes=None,
+                        n=100, offset=0, factors=3):
+        """Every locality in an area (scope, map view, municipality or a list of codes), by expected cases, with each
+        one's rank in the scope and its strongest risk factors vs a typical locality."""
+        mi, state = self.model_index(model), self.check(month, state)
+        o = self.order(mi, month, state)
+        rank = {int(i): k + 1 for k, i in enumerate(o)}
+        keep = o
+        if codes:
+            want = {self.idx[c] for c in (str(x).strip().upper() for x in codes) if c in self.idx}
+            keep = [i for i in keep if int(i) in want]
+        if municipality:
+            f = fold(str(municipality).split(",")[0])
+            mc = {c for c, x in self.mun_name.items() if fold(x) == f}
+            if not mc:
+                raise ValueError(f"No municipality '{municipality}'.")
+            keep = [i for i in keep if int(self.mun[i]) in mc]
+        if bounds:
+            la, lo = np.asarray(self.lat, dtype=float), np.asarray(self.lon, dtype=float)
+            keep = [i for i in keep if bounds["south"] <= la[i] <= bounds["north"] and bounds["west"] <= lo[i] <= bounds["east"]]
+        e = self.calc(mi)["exp"][month - 1::self.P]
+        n, offset = max(1, min(int(n), 300)), max(0, int(offset))
+        rows = []
+        for i in keep[offset:offset + n]:
+            i = int(i)
+            r = self.row(mi, i, month, rank[i])
+            w = self.why(mi, i, month)
+            top = (w.get("terms") or w.get("groups") or [])[:max(0, int(factors))]
+            r["top_factors"] = [f"{x.get('term') or x.get('input_group')} x{x['times_typical_locality']}" for x in top]
+            rows.append(r)
+        return {"model": self.labels[mi], "month": self.plabel(month), "scope": state or "all states",
+                "localities_in_area": len(keep), "expected_cases_in_area": r2(float(np.nansum(e[np.array(keep, dtype=int)])) if len(keep) else 0.0, 1),
+                "showing": f"{offset + 1}-{offset + len(rows)} of {len(keep)} (by expected cases; page with offset)",
+                "top_factors_note": "Each factor multiplies the locality's predicted risk vs a typical locality this period.",
+                "rows": rows}
+
     def get_locality(self, locality, month, state=None, model=None):
         mi, state = self.model_index(model), self.check(month, state)
         i = self.idx.get(str(locality).strip().upper())
