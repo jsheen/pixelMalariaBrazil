@@ -1,0 +1,35 @@
+# Aliado: targeting assistant (private, local)
+
+A separate dark-mode page where a health inspector asks Claude where to target and follows up. Past discussions
+are on the left, the question bar is in the middle, and the map with the target list is on the right.
+It reads only the public site's build (`~/pixelMalariaBrazil_public_site/data`, from `app/build_public.py`; set
+`ASSISTANT_DATA` to point elsewhere): shifted positions, predictions, no case counts, no mining per locality.
+It leaves `app/index.html` as it is.
+
+```
+pip install anthropic          # needs a recent SDK (server-side fallbacks); with Anaconda also: pip install -U brotli
+security add-generic-password -U -a "$USER" -s malaria-assistant-anthropic -w    # once: saves the API key in the Keychain
+zsh app/assistant/start.sh     # starts the server with that key and opens http://127.0.0.1:8765
+```
+
+- `data.py` gives the same numbers as the Targeting tab: real time on the planning day (the 10th; weekly, the Monday)
+  with the nowcast, hurdle-NB expected cases, and ranks by period and state, for the monthly and weekly runs (the
+  Monthly/Weekly switch). The assistant only sees what was known on the planning day: no later periods, no observed
+  cases, no 2024 scores, alerts published by then, and the nowcast's completeness from the previous year. Its lookups
+  are `top_localities`, `get_locality`, `find_municipality` and `state_delays`, and it chooses the map's highlights
+  with `show_on_map`.
+- Risk factors, one bar per input as known on the planning day, come from private files in `app/data/` (git-ignored):
+  `realtime_parts_mining.js` (INLA, `realtime_parts_zinb2_nb.R`), `weekly/realtime_parts_mining.js`
+  (`realtime_parts_weekly_zinb2_nb.R`) and `realtime_parts_dl_mining.js` (transformer, `explain_realtime_dl.py`, run in
+  the `malaria-dl` env). The scripts run the original real-time scripts' calculations unchanged. Without these files
+  the panel falls back to one combined bar. The weekly transformer needs the cluster
+  (`cluster/assistant/explain_realtime_dl_weekly.sh`, then `explain_realtime_dl.py --weekly --from-npz <file>`).
+  The own-cases bar can be turned back into case counts, so these files stay private.
+- `server.py` runs the tool loop with the Anthropic Messages API (Claude Opus 5.5, effort medium, server-side refusal
+  fallback). It sends the page settings (model, month, state, visits) with each question. It listens on 127.0.0.1 only.
+- Discussions are saved in `app/data/assistant_discussions/`, which is git-ignored with the rest of `app/data/`.
+- Environment variables: `ASSISTANT_MODEL` (e.g. `claude-sonnet-5-5` for a cheaper model), `ASSISTANT_EFFORT`, and
+  `ASSISTANT_PORT`.
+
+Privacy: questions, public outputs and the risk-factor multipliers above go to the Anthropic API. Discussions saved before the switch to public
+data (in `app/data/assistant_discussions/`) may hold private numbers: delete them.

@@ -1,0 +1,908 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aliado</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%231db35a' fill-opacity='.4'/%3E%3Ccircle cx='16' cy='16' r='10' fill='%23ffd60a'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/vendor/leaflet.css">
+<style>
+:root{--bg:#081127;--panel:#0c1731;--panel2:#12203f;--border:#213258;--text:#eef2f6;--sub:#9fb0c8;--accent:#1db35a;--accentbg:#0d3426;--yellow:#ffd60a}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:14px/1.5 Inter,system-ui,-apple-system,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+textarea::placeholder,input::placeholder{color:#7d848b}
+#q::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+select option{background:#1c2024;color:#e8e8e6}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.sr{position:absolute;left:-9999px}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;padding:12px 20px;border-bottom:1px solid var(--border);background:var(--panel)}
+header h1{margin:0;font-size:18px;font-weight:700}
+header .set{display:flex;flex-wrap:wrap;align-items:stretch;background:var(--panel2);border:1px solid var(--border);border-radius:12px;overflow:hidden}
+header .fld{display:flex;flex-direction:column;justify-content:center;gap:1px;padding:5px 12px 6px;border-left:1px solid var(--border);cursor:pointer;transition:background .15s}
+header .fld:first-child{border-left:0}
+header .fld:hover,header .fld:focus-within{background:#1a2b50}
+header .fld>span{font-size:10px;letter-spacing:.07em;text-transform:uppercase;color:var(--sub)}
+header .fld select,header .fld input{appearance:none;-webkit-appearance:none;background:transparent;border:0;padding:0 18px 0 0;font-size:13.5px;font-weight:600;color:var(--text);cursor:pointer;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23a3a8ad' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 2px center}
+header .fld select:focus,header .fld input:focus{outline:none}
+header .fld:focus-within{box-shadow:inset 0 -2px 0 var(--accent)}
+header .fld.wide select{max-width:none;field-sizing:content;min-width:250px}
+header .fld.num input{width:64px;padding-right:0;background-image:none;cursor:text}
+header .fld.num input::-webkit-inner-spin-button,header .fld.num input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+header .fld.num input{-moz-appearance:textfield}
+header .tag{font-size:12px;color:var(--sub)}
+.wrap{display:flex;flex-wrap:nowrap;height:calc(100% - 58px);min-height:600px}
+nav{flex:0 0 260px;max-width:260px;background:var(--panel);border-right:1px solid var(--border);padding:14px 12px;display:flex;flex-direction:column;gap:12px;overflow-y:auto}
+nav .new{display:flex;align-items:center;gap:8px;border:1px solid var(--border);background:var(--panel2);border-radius:8px;padding:10px 12px;font-weight:600;min-height:44px}
+nav input{background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:8px 10px}
+nav .lab{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--sub);padding:0 4px}
+nav .item{text-align:left;border:0;border-radius:8px;padding:9px 10px;background:transparent;display:flex;flex-direction:column;gap:2px}
+nav .item:hover{background:var(--panel2)}
+nav .item.on{background:var(--accentbg)}
+nav .item span:first-child{font-size:13px;font-weight:500}
+nav .item span:last-child{font-size:11px;color:var(--sub)}
+main{flex:1 1 0;min-width:340px;display:flex;flex-direction:column;overflow:hidden}
+/* one composer: centred on a new question, slides to the bottom once the conversation starts */
+main{position:relative}
+.sp{flex:1 1 0;transition:flex-grow .55s cubic-bezier(.2,.8,.2,1)}
+.msgs{flex:0 1 auto;overflow-y:auto;padding:24px 24px 44px;transition:flex-grow .55s cubic-bezier(.2,.8,.2,1),opacity .28s ease}
+.composer{transition:opacity .28s ease}
+main.shift .msgs,main.shift .composer{opacity:0;transition:opacity .12s ease}
+main.started .sp{flex-grow:0}
+main.started .msgs{flex-grow:1}
+.msgs>div{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+.hero{text-align:center;transition:opacity .3s ease,transform .3s ease}
+.hero h2{margin:0;font-size:28px;font-weight:600}
+main.started .hero{display:none}
+.composer{padding:0 24px 18px;display:flex;flex-direction:column;align-items:center;gap:14px}
+.bar{width:100%;max-width:712px;display:flex;align-items:flex-end;gap:8px;background:var(--panel2);border:1px solid var(--border);border-radius:22px;padding:6px 6px 6px 18px;transition:border-color .2s,box-shadow .2s}
+.bar:focus-within{border-color:#2f7a52;box-shadow:0 0 0 3px rgba(29,179,90,.15)}
+.bar textarea{flex:1;min-width:0;border:0;background:transparent;padding:11px 0;font:inherit;font-size:15px;line-height:1.45;resize:none;max-height:180px;outline:none}
+.bar button{border:0;background:var(--accent);color:#03210f;font-weight:600;border-radius:50%;width:40px;height:40px;display:grid;place-items:center;transition:transform .15s,opacity .2s;flex:none}
+.bar button:hover{transform:scale(1.06)}
+.bar button:disabled{opacity:.35;cursor:default;transform:none}
+.extras{display:flex;flex-direction:column;align-items:center;gap:12px;max-height:320px;overflow:hidden;transition:max-height .45s ease,opacity .3s ease}
+main.started .extras{max-height:0;opacity:0;pointer-events:none}
+.chips{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;max-width:712px}
+.chips button{border:1px solid var(--border);background:var(--panel);border-radius:999px;padding:8px 12px;font-size:13px;min-height:36px;transition:border-color .2s,background .2s}
+.chips button:hover{border-color:var(--accent);background:var(--panel2)}
+.fine{font-size:12px;color:var(--sub);text-align:center}
+.fine.note{flex:none;max-width:712px;margin-top:-4px}
+main.started .fine.note{font-size:11px;margin-top:-8px}
+.m{display:flex;flex-direction:column;gap:5px}
+.m.new{animation:rise .38s cubic-bezier(.2,.8,.2,1) both}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.m.user{align-items:flex-end}
+.m .b{max-width:88%;padding:12px 15px;border-radius:16px;line-height:1.6}
+.m.user .b{background:#2b3138;white-space:pre-wrap;border-bottom-right-radius:6px}
+.m.bot .b{background:transparent;padding-left:2px;max-width:100%}
+.m.bot .b p{margin:0 0 10px}.m.bot .b p:last-child{margin:0}
+.m.bot .b ul{margin:4px 0 10px;padding-left:20px}
+.m.bot.reveal .b>*{animation:fadeup .5s ease both}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+@keyframes fadeout{to{opacity:0;transform:translateY(4px)}}
+body{animation:fade .45s ease both;display:flex;flex-direction:column}
+body>header{flex:none}
+.wrap{flex:1;min-height:0!important;height:auto!important}
+header .set{flex-wrap:nowrap;min-width:0}
+header .fld.wide{min-width:0;flex:0 1 auto}
+header .fld.wide select{min-width:0!important;max-width:100%!important;text-overflow:ellipsis}
+header .fld.wide #sModel{min-width:110px!important}
+@media (max-width:1380px){header .tag{display:none}header .by{margin-left:auto}}
+@media (max-width:1100px){header .by .mdl{display:none}}
+.brand{display:flex;align-items:center;gap:9px;letter-spacing:.01em}
+/* the name in a serif that ships with macOS and Windows (no web font to download) */
+header h1.brand{font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;font-size:23px;font-weight:700;font-style:normal;letter-spacing:.015em}
+.brand .dot{width:11px;height:11px;border-radius:50%;background:var(--yellow);box-shadow:0 0 0 4px rgba(29,179,90,.35)}
+.tbl{overflow-x:auto;margin:10px 0 12px;border:1px solid var(--border);border-radius:10px;width:fit-content;max-width:100%}
+.tbl table{border-collapse:collapse;font-size:13px}
+.tbl th.n{text-align:right}
+.tbl th{text-align:left;font-weight:600;color:var(--sub);background:var(--panel2);padding:8px 12px;border-bottom:1px solid var(--border);white-space:nowrap}
+.tbl td{padding:7px 12px;border-bottom:1px solid rgba(255,255,255,.05);vertical-align:top}
+.tbl tr:last-child td{border-bottom:0}
+.tbl tbody tr:hover td{background:rgba(255,255,255,.03)}
+.tbl td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.m .b h4{margin:14px 0 6px;font-size:14px}
+.m .b code{background:var(--panel2);padding:1px 5px;border-radius:4px;font-size:12px}
+.munflash{animation:munpulse 1.6s ease-in-out infinite}
+@keyframes munpulse{0%,100%{stroke-opacity:1;fill-opacity:.16}50%{stroke-opacity:.25;fill-opacity:.03}}
+.selmark{position:relative;pointer-events:none}
+.selmark .ring{position:absolute;left:-13px;top:-13px;width:26px;height:26px;border-radius:50%;border:2.5px solid #fff;box-shadow:0 0 0 2px rgba(8,17,39,.6)}
+.selmark .ring::after{content:"";position:absolute;inset:-3px;border-radius:50%;border:2px solid #fff;animation:ping 1.6s ease-out infinite}
+.selmark .code{position:absolute;left:16px;top:-11px;white-space:nowrap;font-size:12px;font-weight:700;color:#081127;background:#fff;border-radius:6px;padding:2px 7px;box-shadow:0 2px 6px rgba(0,0,0,.4)}
+.selmark.hov .ring{border-color:#ffd60a}.selmark.hov .ring::after{display:none}.selmark.hov .code{background:#ffd60a}
+@keyframes ping{from{transform:scale(1);opacity:.8}to{transform:scale(2.1);opacity:0}}
+.whybox{position:absolute;top:12px;right:12px;z-index:800;width:min(232px,calc(100% - 70px));max-height:calc(100% - 24px);overflow-y:auto;
+  background:rgba(10,20,44,.96);border:1px solid var(--border);border-radius:12px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.45);
+  font-size:12.5px;cursor:default;backdrop-filter:blur(6px)}
+#clearAll{position:absolute;left:12px;bottom:12px;z-index:800;border:1px solid var(--border);background:rgba(10,20,44,.92);color:var(--text);
+  border-radius:999px;padding:6px 12px;font-size:12px;font-weight:600;opacity:0;pointer-events:none;transform:translateY(4px);transition:opacity .25s,transform .25s,border-color .2s}
+#clearAll.show{opacity:1;pointer-events:auto;transform:none}
+#clearAll:hover{border-color:var(--accent)}
+.wtog{display:block;margin:10px 0 2px;padding:0;border:0;background:none;color:var(--sub);font-size:12.5px;font-weight:600;cursor:pointer;transition:color .2s}
+.wtog:hover{color:var(--text)}
+.wmore{animation:fadeup .3s ease both}
+.whybox.in{animation:fadeup .3s ease both}
+.whybox.out{animation:fadeout .2s ease forwards}
+/* the locality's name stays at the top while the panel scrolls */
+.whybox .whead{position:sticky;top:-12px;z-index:2;margin:-12px -14px 0;padding:12px 44px 8px 14px;background:rgba(10,20,44,.98);
+  border-radius:12px 12px 0 0;border-bottom:1px solid transparent;transition:border-color .2s}
+.whybox.scrolled .whead{border-bottom-color:var(--border)}
+.whybox .x{position:absolute;top:6px;right:6px;border:0;background:transparent;color:var(--sub);font-size:20px;line-height:1;width:32px;height:32px;border-radius:8px}
+.whybox .x:hover{background:var(--panel2);color:var(--text)}
+.whybox .wt{font-size:15px;font-weight:700}
+.whybox .ws{color:var(--sub);font-size:12px;margin:2px 0 0}
+.whybox .wk{display:flex;flex-direction:column;gap:3px;margin:10px 0 4px;color:var(--sub);font-size:12.5px}
+.whybox .wk b{color:var(--text);font-size:14px;display:inline-block;min-width:44px}
+.whybox .wh{font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--sub);margin:10px 0 4px}
+.whybox .wr{display:grid;grid-template-columns:1fr 46px;grid-template-areas:"l l" "b n";align-items:center;gap:3px 8px;padding:6px 0;border-top:1px solid rgba(255,255,255,.05);font-size:12px}
+.whybox .wl{grid-area:l;line-height:1.3}
+.whybox .wb{grid-area:b}.whybox .wn{grid-area:n}
+.whybox .wb{position:relative;height:10px}
+.whybox .wb .mid{position:absolute;left:50%;top:-3px;bottom:-3px;border-left:1px solid #5b6b8c}
+.whybox .wb .bar{position:absolute;top:1px;height:8px}
+.whybox .wb .up{background:#ff6b5b;border-radius:0 4px 4px 0}
+.whybox .wb .dn{background:#4aa3ff;border-radius:4px 0 0 4px}
+.whybox .wn{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+.whybox .wf{color:var(--sub);font-size:11px;margin-top:8px;line-height:1.4}
+.whybox .acts{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.whybox .acts button{border:1px solid var(--border);background:var(--panel2);border-radius:999px;padding:6px 10px;font-size:12px;min-height:32px}
+.whybox .acts button:hover{border-color:var(--accent)}
+.list.fresh button{animation:fadeup .35s ease both}
+.list.fresh button:nth-child(2){animation-delay:.03s}.list.fresh button:nth-child(3){animation-delay:.06s}
+.list.fresh button:nth-child(4){animation-delay:.09s}.list.fresh button:nth-child(5){animation-delay:.12s}
+.list.fresh button:nth-child(n+6){animation-delay:.15s}
+#dlist .row.in{animation:fadeup .3s ease both}
+.swap{animation:fade .3s ease both}
+.leaflet-overlay-pane,.leaflet-marker-pane{transition:opacity .25s ease}
+.dim .leaflet-overlay-pane,.dim .leaflet-marker-pane{opacity:0}
+@keyframes fadeup{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.m .src{font-size:11px;color:var(--sub);padding-left:2px}
+.m .src.links{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px;margin-top:2px}
+.m .src.links a{color:#9fe3b9;text-decoration:none;border:1px solid #1d5a3a;background:#0b2a1e;border-radius:999px;padding:3px 10px;transition:background .15s,border-color .15s}
+.m .src.links a:hover{background:#0f3a29;border-color:#2f8a5a;color:#fff}
+.m.bot.reveal .src{animation:fadeup .5s ease both;animation-delay:var(--d,0s)}
+.m.err .b{background:#3a1a1a;border:1px solid #6b2a2a;padding:12px 15px}
+.think{display:flex;align-items:center;gap:10px;color:var(--sub);font-size:14px;padding-left:2px}
+.dots{display:inline-flex;gap:4px}
+.dots i{width:7px;height:7px;border-radius:50%;background:var(--accent);animation:pulse 1.2s ease-in-out infinite}
+.dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}
+@keyframes pulse{0%,80%,100%{opacity:.25;transform:scale(.8)}40%{opacity:1;transform:scale(1)}}
+.status{background:linear-gradient(90deg,var(--sub) 0%,#e8e8e6 50%,var(--sub) 100%);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:shimmer 2s linear infinite}
+.status.swap{animation:shimmer 2s linear infinite,fadeup .3s ease}
+@keyframes shimmer{from{background-position:200% 0}to{background-position:0 0}}
+.m.bot.live .b>*:last-child::after{content:"";display:inline-block;width:7px;height:15px;margin-left:3px;vertical-align:-2px;background:var(--accent);border-radius:2px;animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:0}}
+.m.bot.live .b{transition:none}
+.think{transition:opacity .25s ease}
+nav .row{position:relative}
+nav .row .item{width:100%;padding-right:34px}
+nav .row .del{position:absolute;right:4px;top:50%;transform:translateY(-50%);border:0;background:transparent;color:var(--sub);width:28px;height:28px;border-radius:6px;opacity:0;transition:opacity .15s,background .15s}
+nav .row:hover .del,nav .row .del:focus-visible{opacity:1}
+nav .row .del:hover{background:#3a1a1a;color:#ffb4b4}
+nav .row.gone{animation:gone .25s ease forwards}
+@keyframes gone{to{opacity:0;transform:translateX(-12px)}}
+#mlist .m.bot.done-src .src{animation:fadeup .4s ease both}
+.stlab{color:rgba(232,232,230,.72);font-weight:700;font-size:13px;letter-spacing:.08em;text-align:center;line-height:18px;text-shadow:0 0 3px #081127,0 0 6px #081127;pointer-events:none}
+header{flex-wrap:nowrap}
+header .tag{margin-left:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+header .by{flex:none;align-self:center}
+.freqsw{flex:none;display:inline-flex;border:1px solid var(--border);border-radius:12px;padding:3px;background:var(--panel2);align-self:stretch;align-items:stretch}
+.freqsw button{border:0;background:transparent;color:var(--sub);font-size:13px;font-weight:600;padding:0 14px;border-radius:9px;transition:background .2s,color .2s}
+.freqsw button[aria-pressed="true"]{background:#1a2b50;color:var(--text);box-shadow:inset 0 0 0 1px #34497a}
+.freqsw button:not([aria-pressed="true"]):hover{color:var(--text)}
+.langsw{flex:none;display:inline-flex;border:1px solid var(--border);border-radius:999px;padding:2px;background:var(--panel2)}
+.langsw button{border:0;background:transparent;color:var(--sub);font-size:12px;font-weight:700;letter-spacing:.04em;padding:4px 10px;border-radius:999px;min-height:28px;transition:background .2s,color .2s}
+.langsw button[aria-pressed="true"]{background:var(--accent);color:#03210f}
+.langsw button:not([aria-pressed="true"]):hover{color:var(--text)}
+.relang .hero,.relang .chips,.relang .fine.note{animation:fade .3s ease both}
+
+.by{display:inline-flex;align-items:center;gap:8px;padding:5px 12px 5px 8px;border:1px solid #4a3426;background:linear-gradient(180deg,#24180f,#1c1410);border-radius:999px;font-size:12.5px;color:#f3d9c9}
+.by img{height:18px;width:auto;display:block}
+.by b{color:#ffffff;font-weight:700}
+.by .mdl{color:#c9a58f;border-left:1px solid #4a3426;padding-left:8px}
+.by .mdl:empty{display:none}
+.who{font-size:12px;font-weight:600;color:#f3a97f;letter-spacing:.02em;display:flex;align-items:center;gap:6px;padding-left:2px}
+.who img{height:14px;width:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+aside{flex:0 0 46%;max-width:none;transition:flex-basis .4s cubic-bezier(.2,.8,.2,1);background:var(--panel);border-left:1px solid var(--border);padding:14px;display:flex;flex-direction:column;gap:10px;overflow-y:auto}
+aside .lab{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--sub)}
+#map .leaflet-map-pane{transition:opacity .7s ease}
+#map.boot .leaflet-map-pane{opacity:0}
+#map{flex:1;min-height:420px;border:1px solid var(--border);border-radius:10px;background:#0b1530}
+.list{border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.list button{display:flex;justify-content:space-between;gap:8px;width:100%;padding:8px 12px;font-size:13px;border:0;border-top:1px solid var(--border);background:transparent;text-align:left}
+.list button:first-child{border-top:0}
+.list button.on{background:var(--accentbg)}
+.list button span:last-child{color:var(--sub);white-space:nowrap}
+.leaflet-container{background:#0b1530;font:inherit}
+.leaflet-tooltip{background:var(--panel2);color:var(--text);border:1px solid var(--border)}
+.leaflet-control-attribution{background:rgba(22,25,28,.8)!important;color:var(--sub)}
+.leaflet-control-attribution a{color:var(--sub)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12px;color:var(--sub);align-items:center}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.legend i.ring{background:transparent;border:2px solid;width:11px;height:11px;margin-left:6px}
+.legend label{display:flex;align-items:center;gap:5px;color:var(--text)}
+.sel{border:1px solid var(--accent);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;background:var(--panel2)}
+.sel .t{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+.sel .t button{border:0;background:transparent;color:var(--sub);font-size:18px;line-height:1;min-width:32px;min-height:32px}
+.sel .sub{font-size:12px;color:var(--sub)}
+.sel .acts{display:flex;flex-wrap:wrap;gap:6px}
+.sel .acts button{border:1px solid var(--border);background:var(--panel);border-radius:999px;padding:6px 10px;font-size:12px;min-height:32px}
+.sel .acts button:hover{border-color:var(--accent)}
+body.big aside{flex-basis:64%}
+
+.navtog{display:flex;align-items:center;gap:8px;border:0;background:transparent;color:var(--sub);border-radius:8px;padding:8px 10px;font-size:12px;min-height:40px}
+.navtog:hover{background:var(--panel2);color:var(--text)}
+nav{overflow-x:hidden;transition:flex-basis .32s cubic-bezier(.2,.8,.2,1),max-width .32s cubic-bezier(.2,.8,.2,1)}
+nav>*{width:236px;flex:none}
+nav .new,nav .navtog{white-space:nowrap;transition:background .2s,border-color .25s}
+nav .fadeable,nav .new span,nav .navtog span{transition:opacity .22s ease .12s,visibility 0s linear 0s}
+body.navmin nav{flex-basis:60px;max-width:60px;overflow-y:hidden}
+body.navmin nav .fadeable,body.navmin nav .new span,body.navmin nav .navtog span{opacity:0;visibility:hidden;pointer-events:none;
+  transition:opacity .12s ease,visibility 0s linear .12s}
+body.navmin nav .new{border-color:transparent;background:transparent}
+body.navmin nav .new:hover{background:var(--panel2)}
+.maphead{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.maphead button{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex:none;border:1px solid var(--border);background:var(--panel2);border-radius:999px;padding:5px 12px;font-size:12px;min-height:32px;transition:background .15s,border-color .15s}
+.maphead button:hover{border-color:#34497a;background:#1a2b50}
+.maphead button svg{flex:none}
+.list{max-height:200px;overflow-y:auto;flex:none}
+@media (max-width:900px){.wrap{height:auto}nav,aside,body.big aside{max-width:none;flex-basis:100%}#map{min-height:360px}}
+</style>
+</head>
+<body>
+<header>
+  <h1 class="brand"><span class="dot" aria-hidden="true"></span>Aliado</h1>
+  <div class="freqsw" role="group" aria-label="Frequency"><button type="button" data-freq="monthly" data-i="monthly">Monthly</button><button type="button" data-freq="weekly" data-i="weekly">Weekly</button></div>
+  <div class="set">
+    <label class="fld wide"><span data-i="model">Model</span><select id="sModel"></select></label>
+    <label class="fld"><span data-i="planning">Planning on</span><select id="sMonth"></select></label>
+    <label class="fld"><span data-i="scope">Scope</span><select id="sState"></select></label>
+    <label class="fld num"><span data-i="visits">Visits</span><input id="sBudget" type="number" min="1" max="2000" value="100"></label>
+  </div>
+  <span class="tag" id="tag" data-i="tag" data-it="tagT" title="Public outputs only: no case counts, no mining per locality, positions shifted up to 25 km">Public data · positions shifted up to 25 km</span>
+  <div class="langsw" role="group" aria-label="Language"><button type="button" data-lang="en" aria-pressed="true">EN</button><button type="button" data-lang="pt" aria-pressed="false">PT</button></div>
+  <span class="by" id="by" data-it="byT" title="Answers are written by Claude, a model made by Anthropic"><img src="/logo" alt="" onerror="this.remove()"><span data-ih="by">Powered by <b>Claude</b> · Anthropic</span><span class="mdl" id="mdl"></span></span>
+</header>
+<div class="wrap">
+  <nav aria-label="Discussions" id="nav">
+    <button class="navtog" id="navTog" aria-expanded="false" title="Show discussions"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Hide panel</span></button>
+    <button class="new" id="newBtn" data-it="newQ" title="New question"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span data-i="newQ">New question</span></button>
+    <label class="sr" for="filter" data-i="search">Search discussions</label>
+    <input id="filter" class="fadeable" data-ip="search" placeholder="Search discussions">
+    <div class="lab fadeable" data-i="discussions">Discussions</div>
+    <div id="dlist" class="fadeable" style="display:flex;flex-direction:column;gap:2px"></div>
+  </nav>
+  <main id="chat">
+    <div class="sp"></div>
+    <div class="msgs" id="msgs"><div id="mlist"></div></div>
+    <div class="composer">
+      <div class="hero" id="hero"><h2 id="heroH" data-i="hero">Where should we go this month?</h2></div>
+      <form class="bar" id="f"><label class="sr" for="q" data-i="yourQ">Your question</label>
+        <textarea id="q" rows="1" autocomplete="off" placeholder="Ask about a locality, a municipality or the target list…"></textarea>
+        <button type="submit" id="send" aria-label="Send" disabled><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></form>
+      <div class="extras"><div class="chips" id="chips"></div></div>
+      <div class="fine note" data-i="note">Answers are written by Claude (Anthropic) from the model outputs only. The decision stays with you.</div>
+    </div>
+    <div class="sp"></div>
+  </main>
+  <aside aria-label="Map">
+    <div class="maphead"><div class="lab" id="mapLab">Map · target list</div><button id="bigBtn" aria-pressed="false"></button></div>
+    <div id="map" class="boot"></div>
+    <div class="legend"><span><i style="background:var(--yellow)"></i><b data-i="onList" style="font-weight:inherit">On the target list</b></span><span><i style="background:#7586a3"></i><b data-i="others" style="font-weight:inherit">Other localities</b></span>
+      <span data-i="shifted">Positions shifted up to 25 km for privacy</span><input type="checkbox" id="mineTog" hidden></div>
+    <div class="lab" id="listLab">Top of the list</div>
+    <div class="list" id="tlist"></div>
+  </aside>
+</div>
+<script src="/vendor/leaflet.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let META, cur = null, busy = false, targets = [], focus = [];
+const S = { freq: localStorage.getItem("freq") === "weekly" ? "weekly" : "monthly", model: "", month: 1, state: "", budget: 100, selected: "" };
+// ---------- English / Portuguese
+const T = {
+  en: { monthly: "Monthly", weekly: "Weekly", weekN: w => `Week ${w}`, weekOf: (w, a, b) => `Week ${w} · ${a}–${b}`,
+    model: "Model", planning: "Planning on", scope: "Scope", visits: "Visits", tag: "Public data · positions shifted up to 25 km",
+    tagT: "Public outputs only: no case counts, no mining per locality, positions shifted up to 25 km",
+    by: "Powered by <b>Claude</b> · Anthropic", byT: "Answers are written by Claude, a model made by Anthropic",
+    newQ: "New question", search: "Search discussions", discussions: "Discussions", hero: "Where should we go this month?", heroW: "Where should we go this week?",
+    chipsW: ["Which localities should we visit first this week?", "If I can only make 5 visits, which ones?",
+             "How complete are last week's counts in each state?", "Which states have the longest reporting delays?"],
+    yourQ: "Your question", note: "Answers are written by Claude (Anthropic) from the model outputs only. The decision stays with you.",
+    onList: "On the target list", others: "Other localities", shifted: "Positions shifted up to 25 km for privacy",
+    askNew: "Ask about a locality, a municipality or the target list…", askMore: "Ask a follow-up…",
+    chips: ["Which localities should we visit first this month?", "If I can only make 5 visits, which ones?",
+            "How complete are last month's counts in each state?", "Which states have the longest reporting delays?"],
+    larger: "Larger map", smaller: "Smaller map", showD: "Show discussions", hideD: "Hide discussions", hidePanel: "Hide panel",
+    allStates: "All states", allStatesL: "all states", top: "Top of the list", topHl: "Top of the list · highlighted = in this discussion",
+    mapLab: (n, k, m, sc) => `Map · ${n} localities · top ${k} in yellow · ${m} · ${sc}`,
+    rankIn: (r, sc, e) => `#${r} in ${sc} · ${e} expected`, outside: (e, sc) => `${e} expected (outside ${sc})`, noPred: "no prediction this month",
+    selected: "Selected", clearSel: "Clear selection", refers: 'Questions now refer to this locality ("here", "this locality").',
+    goHere: "Should I go here?", whyHere: "Why is it ranked here?", restMun: "Rest of its municipality?",
+    qGo: id => `Should I go to ${id} this month?`, qWhy: id => `Why is ${id} ranked where it is this month?`,
+    qMun: id => `How does ${id} compare with the rest of its municipality?`,
+    noDisc: "No discussions yet.", del: "Delete", delQ: "Delete this discussion? This can't be undone.", delFail: "Couldn't delete it.",
+    sources: "Sources", looked: "Looked up", inScope: sc => `in ${sc}`, restart: "This panel needs the updated server: in its terminal press Ctrl-C, then run zsh app/assistant/start.sh.", rankState: (r, st, n) => `#${r} of ${n} in ${st}`, expCases: "expected cases", loading: "Loading…",
+    factorsHead: "Risk factors vs a typical locality", moreInfo: "See more info", lessInfo: "Show less", clearAll: n => `Clear ${n === 1 ? "selection" : `all ${n} selected`}`, clearMap: "Clear all highlights", factorsNote: "Red raises the prediction, blue lowers it. Cases, alerts and maps are as known on the planning day.", thinking: "Thinking…", exp: "exp.", failed: "Request failed",
+    stopped: "The server stopped before answering. Check its terminal for an error, then restart it with zsh app/assistant/start.sh.",
+    months: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] },
+  pt: { monthly: "Mensal", weekly: "Semanal", weekN: w => `Semana ${w}`, weekOf: (w, a, b) => `Semana ${w} · ${a}–${b}`,
+    model: "Modelo", planning: "Planejamento", scope: "Abrangência", visits: "Visitas", tag: "Dados públicos · posições deslocadas até 25 km",
+    tagT: "Somente resultados públicos: sem contagens de casos, sem garimpo por localidade, posições deslocadas até 25 km",
+    by: "Com tecnologia <b>Claude</b> · Anthropic", byT: "As respostas são escritas pelo Claude, um modelo da Anthropic",
+    newQ: "Nova pergunta", search: "Buscar conversas", discussions: "Conversas", hero: "Para onde devemos ir este mês?", heroW: "Para onde devemos ir esta semana?",
+    chipsW: ["Quais localidades devemos visitar primeiro esta semana?", "Se eu só puder fazer 5 visitas, quais?",
+             "Quão completas estão as notificações da semana passada em cada estado?", "Quais estados têm os maiores atrasos de notificação?"],
+    yourQ: "Sua pergunta", note: "As respostas são escritas pelo Claude (Anthropic) apenas com os resultados do modelo. A decisão é sua.",
+    onList: "Na lista de alvos", others: "Outras localidades", shifted: "Posições deslocadas até 25 km por privacidade",
+    askNew: "Pergunte sobre uma localidade ou um município…", askMore: "Faça outra pergunta…",
+    chips: ["Quais localidades devemos visitar primeiro este mês?", "Se eu só puder fazer 5 visitas, quais?",
+            "Quão completas estão as notificações do mês passado em cada estado?", "Quais estados têm os maiores atrasos de notificação?"],
+    larger: "Ampliar mapa", smaller: "Reduzir mapa", showD: "Mostrar conversas", hideD: "Ocultar conversas", hidePanel: "Ocultar painel",
+    allStates: "Todos os estados", allStatesL: "todos os estados", top: "Topo da lista", topHl: "Topo da lista · destacadas = nesta conversa",
+    mapLab: (n, k, m, sc) => `Mapa · ${n} localidades · ${k} primeiras em amarelo · ${m} · ${sc}`,
+    rankIn: (r, sc, e) => `#${r} em ${sc} · ${e} esperados`, outside: (e, sc) => `${e} esperados (fora de ${sc})`, noPred: "sem previsão este mês",
+    selected: "Selecionada", clearSel: "Limpar seleção", refers: 'As perguntas agora se referem a esta localidade ("aqui", "esta localidade").',
+    goHere: "Devo ir aqui?", whyHere: "Por que está nesta posição?", restMun: "E o resto do município?",
+    qGo: id => `Devo ir a ${id} este mês?`, qWhy: id => `Por que ${id} está nesta posição este mês?`,
+    qMun: id => `Como ${id} se compara com o resto do seu município?`,
+    noDisc: "Nenhuma conversa ainda.", del: "Excluir", delQ: "Excluir esta conversa? Isso não pode ser desfeito.", delFail: "Não foi possível excluir.",
+    sources: "Fontes", looked: "Consultado", inScope: sc => `em ${sc}`, restart: "Este painel precisa do servidor atualizado: no terminal dele pressione Ctrl-C e rode zsh app/assistant/start.sh.", rankState: (r, st, n) => `#${r} de ${n} em ${st}`, expCases: "casos esperados", loading: "Carregando…",
+    factorsHead: "Fatores de risco vs uma localidade típica", moreInfo: "Ver mais informações", lessInfo: "Mostrar menos", clearAll: n => n === 1 ? "Limpar seleção" : `Limpar as ${n} selecionadas`, clearMap: "Limpar todos os destaques", factorsNote: "Vermelho aumenta a previsão, azul diminui. Casos, alertas e mapas como se sabia no dia do planejamento.", thinking: "Pensando…", exp: "esp.", failed: "A solicitação falhou",
+    stopped: "O servidor parou antes de responder. Veja o erro no terminal e reinicie com zsh app/assistant/start.sh.",
+    months: ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"] } };
+const FACT_PT = {
+  "Case history, cases nearby, deforestation, mining alerts, forest and population (as known on the planning day)": "Histórico de casos, casos próximos, desmatamento, alertas de garimpo, floresta e população (como se sabia no dia 10)",
+  "Locality effect (persistent local risk, from the fit)": "Efeito da localidade (risco local persistente)", "Locality effect (learned)": "Efeito da localidade (aprendido)",
+  "Protected area": "Área protegida", "Unpaved roads": "Estradas não pavimentadas", "Paved roads": "Estradas pavimentadas",
+  "Garimpo nearby (previous year's map)": "Garimpo próximo (mapa do ano anterior)", "Temperature (last month)": "Temperatura (mês passado)", "Temperature (two weeks before)": "Temperatura (duas semanas antes)",
+  "Rainfall (two weeks before)": "Chuva (duas semanas antes)",
+  "Rainfall (last month)": "Chuva (mês passado)", "Temperature": "Temperatura", "Rainfall": "Chuva", "State": "Estado",
+  "Roads and protected areas": "Estradas e áreas protegidas", "Season": "Estação", "El Nino (ONI, last month)": "El Niño (ONI, mês passado)" };
+let LANG = localStorage.getItem("lang") === "pt" ? "pt" : "en";
+const t = k => T[LANG][k];
+const isWeekly = () => META && META.unit === "week";
+const dmy = d => `${+d.slice(8, 10)} ${t("months")[+d.slice(5, 7) - 1]}`;
+const monthName = m => isWeekly() ? t("weekN")(m) : t("months")[m - 1];
+const periodFull = m => isWeekly() && META.weeks ? t("weekOf")(m, dmy(META.weeks[m - 1].start), dmy(META.weeks[m - 1].end)) : `${t("months")[m - 1]} ${META.year}`;
+
+// ---------- light markdown: paragraphs, bullets, bold ----------
+function md(t) {
+  const out = []; let ul = null, tb = null;
+  const cells = l => l.trim().replace(/^\||\|$/g, "").split("|").map(c => c.trim());
+  const flushUl = () => { if (ul) { out.push(`<ul>${ul.join("")}</ul>`); ul = null; } };
+  const flushTb = () => { if (!tb) return;
+    const [h, ...rows] = tb, num = c => /^[~≈<>+−×x-]?\s*[\d.,]+\s*(%|×|x)?$/.test(c.replace(/<\/?strong>/g, ""));
+    // a column is right-aligned only if every filled cell in it is a plain number
+    const isNum = h.map((_, k) => rows.some(r => r[k]) && rows.every(r => !r[k] || num(r[k])));
+    out.push(`<div class="tbl"><table><thead><tr>${h.map((c, k) => `<th${isNum[k] ? ' class="n"' : ""}>${c}</th>`).join("")}</tr></thead><tbody>` +
+      rows.map(r => `<tr>${h.map((_, k) => `<td${isNum[k] ? ' class="n"' : ""}>${r[k] || ""}</td>`).join("")}</tr>`).join("") +
+      `</tbody></table></div>`); tb = null; };
+  for (const line of esc(t).split("\n")) {
+    if (/^\s*\|.*\|\s*$/.test(line)) { flushUl();
+      if (/^\s*\|[\s:|-]+\|\s*$/.test(line)) continue;          // the |---|---| separator row
+      (tb = tb || []).push(cells(line)); continue; }
+    flushTb();
+    const b = line.match(/^\s*[-*•]\s+(.*)/) || line.match(/^\s*\d+[.)]\s+(.*)/);
+    if (b) { if (!ul) { ul = []; } ul.push(`<li>${b[1]}</li>`); continue; }
+    flushUl();
+    const hd = line.match(/^\s*#{1,4}\s+(.*)/);
+    if (hd) { out.push(`<h4>${hd[1]}</h4>`); continue; }
+    if (line.trim()) out.push(`<p>${line}</p>`);
+  }
+  flushUl(); flushTb();
+  return out.join("").replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/`([^`]+)`/g, "<code>$1</code>");
+}
+
+// ---------- map ----------
+const map = L.map("map", { preferCanvas: true, doubleClickZoom: false }).setView([-5, -60], 4);
+const canvas = L.canvas({ padding: 0.3, tolerance: 7 });
+const tiles = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+  { maxZoom: 16, attribution: "Esri" }).addTo(map);
+const bgLayer = L.layerGroup().addTo(map), mineLayer = L.layerGroup().addTo(map), layer = L.layerGroup().addTo(map);
+let LOCS = null, ALL = null, MINE = null, idxOf = new Map(), bgMarkers = [];
+const muniOf = i => `${LOCS.mun[i]}, ${LOCS.state[i]}`;
+// expected cases: whole numbers from 1 up, two decimals below 1 (e.g. 95, 0.42)
+const fx = e => e == null ? "–" : e >= 1 ? Math.round(e).toLocaleString() : String(+(+e).toFixed(2));
+let stRank = null;
+function stateRanks() {
+  stRank = new Map(); const by = new Map();
+  LOCS.id.forEach((_, i) => { const e = ALL.exp[i]; if (e == null) return;
+    const st = LOCS.state[i]; if (!by.has(st)) by.set(st, []); by.get(st).push(i); });
+  by.forEach(list => list.sort((a, b) => ALL.exp[b] - ALL.exp[a]).forEach((i, k) => stRank.set(i, [k + 1, list.length])));
+}
+function info(i) {
+  const r = ALL && ALL.rank[i], e = ALL && ALL.exp[i], sr = stRank && stRank.get(i);
+  const own = sr && (S.state !== LOCS.state[i]) ? `<br>${t("rankState")(sr[0].toLocaleString(), esc(LOCS.state[i]), sr[1].toLocaleString())}` : "";
+  return `<b>${esc(LOCS.id[i])}</b> · ${esc(muniOf(i))}<br>` + (r ? t("rankIn")(r.toLocaleString(), esc(S.state || t("allStatesL")), fx(e)) :
+    (e != null ? t("outside")(fx(e), esc(S.state)) : t("noPred"))) + own;
+}
+// grey dots: as big as the yellow ones when zoomed in, smaller when zoomed out so 15,000 of them don't cover the map
+const bgStyle = () => { const z = map.getZoom();
+  return z >= 9 ? [5.5, .45] : z >= 8 ? [4.5, .45] : z >= 7 ? [3, .4] : z >= 6 ? [2, .35] : [1.3, .3]; };
+const bgR = () => bgStyle()[0];
+map.on("zoomend", () => { const [r, o] = bgStyle();
+  if (bgMarkers.length && bgMarkers[0].getRadius() !== r) bgMarkers.forEach(m => { m.setRadius(r); m.setStyle({ fillOpacity: o }); }); });
+function drawBg() {
+  if (!LOCS) return;
+  if (!bgMarkers.length) LOCS.id.forEach((id, i) => {
+    const m = L.circleMarker([LOCS.lat[i], LOCS.lon[i]], { renderer: canvas, radius: bgR(), stroke: false, fillColor: "#7586a3", fillOpacity: bgStyle()[1] });   // size follows the zoom (bgR)
+    m.bindTooltip(() => info(i)); m.on("click", e => { L.DomEvent.stopPropagation(e); unflash(e.latlng) || toggleSel(id); }); bgMarkers.push(m); m.addTo(bgLayer);
+  });
+}
+function drawMining() {
+  mineLayer.clearLayers();
+  if (!MINE || !LOCS || !$("mineTog").checked) return;
+  MINE.garimpo.forEach(g => L.circleMarker([LOCS.lat[g.i], LOCS.lon[g.i]], { renderer: canvas, radius: 7, color: "#c08a4a", weight: 1.5, fill: false, interactive: false }).addTo(mineLayer));
+  MINE.illegal_past_12.forEach(g => L.circleMarker([LOCS.lat[g.i], LOCS.lon[g.i]], { renderer: canvas, radius: 10, color: "#e5484d", weight: 1.5, dashArray: "3 3", fill: false, interactive: false }).addTo(mineLayer));
+}
+$("mineTog").onchange = drawMining;
+// municipality and state boundaries (same files as the targeting page)
+// municipalities an answer names pulse on the map (SVG, so the outline can be animated)
+let MUNI_GJ = null, munis = [];
+const muniFlash = L.geoJSON(null, { renderer: L.svg(), interactive: false,
+  style: { className: "munflash", color: "#ffffff", weight: 2, fillColor: "#ffffff", fillOpacity: .08 } }).addTo(map);
+// the selected locality's municipality pulses with it; both stop only when the locality is clicked again
+const selFlash = L.geoJSON(null, { renderer: L.svg(), interactive: false,
+  style: { className: "munflash", color: "#ffffff", weight: 2, fillColor: "#ffffff", fillOpacity: .08 } }).addTo(map);
+let pinned = [];      // every locality clicked on: it and its municipality pulse until it is clicked again
+function drawSelMuni() {
+  selFlash.clearLayers();
+  if (!MUNI_GJ || !pinned.length) return;
+  const codes = new Set(pinned.filter(id => idxOf.has(id)).map(id => LOCS.code[idxOf.get(id)]));
+  const f = MUNI_GJ.features.filter(x => codes.has(Math.floor(+x.properties.code_muni / 10)));
+  if (f.length) selFlash.addData({ type: "FeatureCollection", features: f });
+}
+function drawMunis(fit) {
+  muniFlash.clearLayers(); if (typeof syncClearAll === "function" && LOCS) syncClearAll();
+  if (!MUNI_GJ || !munis.length) return;
+  const want = new Set(munis.map(Number));
+  const feats = MUNI_GJ.features.filter(f => want.has(Math.floor(+f.properties.code_muni / 10)));
+  if (!feats.length) return;
+  muniFlash.addData({ type: "FeatureCollection", features: feats });
+  if (fit) map.fitBounds(muniFlash.getBounds().pad(0.15), { maxZoom: 9 });
+}
+const muniLayer = L.geoJSON(null, { style: { color: "#3a4c72", weight: 0.6, fill: false }, interactive: false }),
+  stateLayer = L.geoJSON(null, { style: { color: "#c9d1d9", weight: 2, opacity: .85, fill: false }, interactive: false });
+Promise.all([fetch("/api/munis").then(r => r.json()), fetch("/api/states").then(r => r.json())]).then(([m, st]) => {
+  // some boundary features are GeometryCollections holding stray points, which Leaflet drew as a broken marker
+  // image ("Marker"): keep only the polygon parts
+  const polys = fc => ({ ...fc, features: fc.features.filter(f => f.geometry).map(f => f.geometry.type !== "GeometryCollection" ? f :
+    { ...f, geometry: { type: "GeometryCollection", geometries: f.geometry.geometries.filter(g => /Polygon/.test(g.type)) } }) });
+  MUNI_GJ = polys(m); drawMunis(false); drawSelMuni();
+  muniLayer.addData(polys(m)); stateLayer.addData(polys(st)); stateLayer.addTo(map).bringToBack(); muniLayer.addTo(map).bringToBack();
+  // state abbreviations at the middle of each state
+  stateLayer.eachLayer(l => { const ab = l.feature.properties.abbrev_state; if (!ab) return;
+    L.marker(l.getBounds().getCenter(), { interactive: false, keyboard: false,
+      icon: L.divIcon({ className: "stlab", html: ab, iconSize: [40, 18], iconAnchor: [20, 9] }) }).addTo(map); }); });
+// map size: the map animates to its new width, then Leaflet redraws once it has settled
+const EXPAND = '<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>',
+  SHRINK = '<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>';
+// while a side panel changes width the chat's text re-wraps every frame, which looks jumpy: fade the chat out quickly,
+// let the width settle, then fade it back in
+function reflow(apply) {
+  const main = $("chat");
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches || !main.isConnected) return apply();
+  clearTimeout(reflow.t1); clearTimeout(reflow.t2);
+  main.classList.add("shift");
+  reflow.t1 = setTimeout(() => { apply(); reflow.t2 = setTimeout(() => main.classList.remove("shift"), 380); }, 130);
+}
+function setBig(on, now) {
+  if (!now && on !== document.body.classList.contains("big")) return reflow(() => setBig(on, true));
+  document.body.classList.toggle("big", on);
+  $("bigBtn").innerHTML = on ? `${SHRINK}${t("smaller")}` : `${EXPAND}${t("larger")}`;
+  $("bigBtn").setAttribute("aria-pressed", on);
+}
+setBig(false, true);
+$("bigBtn").onclick = () => setBig(!document.body.classList.contains("big"));
+document.querySelector("aside").addEventListener("transitionend", e => { if (e.propertyName === "flex-basis") map.invalidateSize({ pan: false }); });
+window.addEventListener("resize", () => map.invalidateSize());
+// left panel: collapsed to a thin rail at first (more room for the chat and map); remembers your choice
+function setNav(open, now) {
+  if (!now && open === document.body.classList.contains("navmin")) return reflow(() => setNav(open, true));
+  document.body.classList.toggle("navmin", !open);
+  $("navTog").setAttribute("aria-expanded", open); $("navTog").title = open ? t("hideD") : t("showD");
+  localStorage.setItem("navOpen", open ? "1" : "0");
+  setTimeout(() => map.invalidateSize(), 320);
+}
+setNav(localStorage.getItem("navOpen") === "1", true);
+$("navTog").onclick = () => setNav(document.body.classList.contains("navmin"));
+let lastFocus = "";
+function drawMap(fit) {
+  layer.clearLayers(); drawSelMuni(); syncClearAll();
+  if (!LOCS) return;
+  const inList = new Set(targets.map(t => t.locality));
+  targets.slice().reverse().forEach(t => { const i = idxOf.get(t.locality), on = focus.includes(t.locality);
+    L.circleMarker([t.lat, t.lon], { renderer: canvas, radius: on ? 8 : 5, color: on ? "#ffffff" : "#ffd60a", weight: on ? 2.5 : 1, fillColor: "#ffd60a", fillOpacity: .9 })
+      .bindTooltip(() => info(i)).on("click", e => { L.DomEvent.stopPropagation(e); toggleSel(t.locality); }).addTo(layer); });
+  focus.filter(f => !inList.has(f) && idxOf.has(f)).forEach(f => { const i = idxOf.get(f);
+    L.circleMarker([LOCS.lat[i], LOCS.lon[i]], { renderer: canvas, radius: 7, color: "#ffffff", weight: 2.5, fillColor: "#8aa0b6", fillOpacity: .9 })
+      .bindTooltip(() => info(i)).on("click", e => { L.DomEvent.stopPropagation(e); toggleSel(f); }).addTo(layer); });
+  pinned.filter(id => idxOf.has(id)).forEach(id => { const i = idxOf.get(id);
+    L.marker([LOCS.lat[i], LOCS.lon[i]], { interactive: false, keyboard: false, zIndexOffset: 1000,
+      icon: L.divIcon({ className: "selmark", iconSize: [0, 0], html: `<span class="ring"></span><span class="code">${esc(id)}</span>` }) }).addTo(layer); });
+  const fp = focus.filter(f => idxOf.has(f)).map(f => [LOCS.lat[idxOf.get(f)], LOCS.lon[idxOf.get(f)]]);
+  // zoom to what the discussion is about; otherwise (on opening and on new settings) close in on the top locality
+  // (the top few are often hundreds of km apart, so fitting them all stays zoomed out)
+  // fit to the discussion's localities only when they change (a new answer or discussion), not on every redraw
+  const fk = focus.join(",");
+  if (fp.length && (fit || fk !== lastFocus)) map.fitBounds(L.latLngBounds(fp).pad(0.3), { maxZoom: 11 });
+  // no zoom animation while the map is still hidden at start-up: it would be revealed mid-zoom
+  else if (fit && targets.length) map.setView([targets[0].lat, targets[0].lon], 8, { animate: !$("map").classList.contains("boot") });
+  lastFocus = fk;
+  const key = targets.slice(0, 12).map(t => t.locality).join() + S.month + S.state;
+  const fresh = key !== drawMap.key; drawMap.key = key;
+  $("tlist").classList.remove("fresh"); if (fresh) { void $("tlist").offsetWidth; $("tlist").classList.add("fresh"); }
+  if (fresh) { $("mapLab").classList.remove("swap"); void $("mapLab").offsetWidth; $("mapLab").classList.add("swap"); }
+  $("tlist").innerHTML = targets.slice(0, 12).map(t => `<button data-l="${esc(t.locality)}" class="${focus.includes(t.locality) || pinned.includes(t.locality) ? "on" : ""}"><span><strong>${t.rank}.</strong> ${esc(t.locality)} · ${esc(t.municipality)}</span><span>${fx(t.expected)} ${T[LANG].exp}</span></button>`).join("");
+  $("mapLab").textContent = t("mapLab")(LOCS.id.length.toLocaleString(), targets.length, periodFull(S.month), S.state || t("allStatesL"));
+  $("listLab").textContent = focus.length ? t("topHl") : t("top");
+  drawSel();
+}
+// locality panel over the map (as on the targeting page): rank, expected cases and the real-time risk factors
+const whyBox = L.DomUtil.create("div", "whybox", $("map"));
+L.DomEvent.disableClickPropagation(whyBox); L.DomEvent.disableScrollPropagation(whyBox);
+whyBox.addEventListener("scroll", () => whyBox.classList.toggle("scrolled", whyBox.scrollTop > 2), { passive: true });
+whyBox.hidden = true;
+const whyCache = new Map();
+const facTxt = x => x >= 1 ? `×${x >= 10 ? x.toFixed(0) : x.toFixed(2)}` : `÷${1 / x >= 10 ? (1 / x).toFixed(0) : (1 / x).toFixed(2)}`;
+const FACT_SHORT = {
+  "Cases here: last month and past 12 months (as entered + nowcast)": ["Cases here (last month & 12 months, with nowcast)", "Casos aqui (mês passado e 12 meses, com nowcast)"],
+  "Cases here: last week and past 52 weeks (as entered + nowcast)": ["Cases here (last week & 52 weeks, with nowcast)", "Casos aqui (semana passada e 52 semanas, com nowcast)"],
+  "Cases in nearby localities (as entered + nowcast)": ["Cases nearby (with nowcast)", "Casos próximos (com nowcast)"],
+  "Forest area (last year's map)": ["Forest area (last year's map)", "Área de floresta (mapa do ano anterior)"],
+  "Population (last year's map)": ["Population (last year's map)", "População (mapa do ano anterior)"],
+  "Forest edge change (latest known)": ["Forest edge change", "Mudança na borda da floresta"],
+  "Deforestation (alerts published by the planning day)": ["Deforestation (published alerts)", "Desmatamento (alertas publicados)"],
+  "Illegal-mining alerts (published by the planning day)": ["Illegal-mining alerts (published)", "Alertas de garimpo ilegal (publicados)"],
+  "Case history, cases nearby, deforestation, mining alerts, forest and population (as known on the planning day)":
+  ["Recent cases, cases nearby, alerts, forest and population", "Casos recentes, casos próximos, alertas, floresta e população"],
+  "Locality effect (persistent local risk, from the fit)": ["Locality effect (persistent local risk)", "Efeito da localidade (risco local persistente)"],
+  "Recent cases, cases nearby, forest, population and mining (as known on the planning day, approximate)":
+  ["Recent cases, cases nearby, forest, population and mining (approx.)", "Casos recentes, casos próximos, floresta, população e garimpo (aprox.)"] };
+// transformer groups as known on the planning day: "<group> (<when>)"; translate the two parts
+const SUFFIX_PT = { "(as entered + nowcast)": "(como notificado + nowcast)", "(alerts published by the planning day)": "(alertas publicados até o dia do planejamento)",
+  "(as known on the planning day)": "(como se sabia no dia do planejamento)", "(last year's map)": "(mapa do ano anterior)" };
+const GROUP_PT = { "Cases last month": "Casos no mês passado", "Cases in the months before": "Casos nos meses anteriores",
+  "Cases last week": "Casos na semana passada", "Cases in the weeks before": "Casos nas semanas anteriores",
+  "Cases nearby (within 10 km)": "Casos próximos (até 10 km)", "Mining nearby": "Garimpo próximo",
+  "Deforestation and forest cover": "Desmatamento e cobertura florestal", "Population": "População" };
+const lab = l => { if (FACT_SHORT[l]) return FACT_SHORT[l][LANG === "pt" ? 1 : 0];
+  if (LANG !== "pt") return l; if (FACT_PT[l]) return FACT_PT[l];
+  const m = l.match(/^(.*?) (\((?:as entered|alerts published|as known|last year's map)[^)]*\))$/);
+  return m && GROUP_PT[m[1]] ? `${GROUP_PT[m[1]]} ${SUFFIX_PT[m[2]] || m[2]}` : l; };
+let panelOpen = false, whyOpen = false, whyFor = "";   // the panel starts compact; "See more info" opens the rest
+function drawSel() {
+  if (!S.selected || !idxOf.has(S.selected) || !panelOpen) {
+    if (!whyBox.hidden && !whyBox.classList.contains("out")) { whyBox.classList.add("out");
+      setTimeout(() => { if (!S.selected || !panelOpen) whyBox.hidden = true; whyBox.classList.remove("out"); }, 200); }
+    return; }
+  const id = S.selected, i = idxOf.get(id), key = [S.freq, S.model, S.month, S.state, id].join("|");
+  const head = `<div class="whead"><button class="x" aria-label="${t("clearSel")}" id="selX">×</button>
+    <div class="wt">${esc(id)}</div><div class="ws">${esc(LOCS.state[i])} · ${esc(LOCS.mun[i])}</div></div>`;
+  const acts = `<div class="acts"><button data-q="${esc(t("qGo")(id))}">${t("goHere")}</button>
+    <button data-q="${esc(t("qWhy")(id))}">${t("whyHere")}</button>
+    <button data-q="${esc(t("qMun")(id))}">${t("restMun")}</button></div>`;
+  if (whyFor !== id) { whyFor = id; whyOpen = false; }
+  const paint = (body, more) => {
+    const fresh = whyBox.hidden || whyBox.dataset.id !== id;
+    whyBox.dataset.id = id; whyBox.classList.remove("out"); whyBox.hidden = false;
+    if (fresh) { whyBox.scrollTop = 0; whyBox.classList.remove("scrolled"); }
+    whyBox.innerHTML = head + body + (more === undefined ? "" : whyOpen
+      ? `<div class="wmore">${more}${acts}</div><button class="wtog" id="wTog">${t("lessInfo")} <span aria-hidden="true">▴</span></button>`
+      : `<button class="wtog" id="wTog">${t("moreInfo")} <span aria-hidden="true">▾</span></button>`);
+    const tog = $("wTog"); if (tog) tog.onclick = () => { whyOpen = !whyOpen; drawSel(); };
+    if (fresh) { whyBox.classList.remove("in"); void whyBox.offsetWidth; whyBox.classList.add("in"); }
+    $("selX").onclick = () => { panelOpen = false; drawSel(); };
+    whyBox.querySelectorAll("button[data-q]").forEach(b => b.onclick = () => ask(b.dataset.q));
+  };
+  const render = w => {
+    if (w.error) return paint(`<p class="ws">${esc(w.error)}</p>`);
+    const rows = w.factors.map(f => ({ ...f, d: Math.log(f.x) })).sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
+    const maxD = Math.max(0.3, ...rows.map(r => Math.abs(r.d)));
+    const bars = rows.map(r => { const wd = Math.round(46 * Math.abs(r.d) / maxD), up = r.d > 0;
+      return `<div class="wr"><div class="wl">${esc(lab(r.label))}</div>
+        <div class="wb"><i class="mid"></i><i class="bar ${up ? "up" : "dn"}" style="${up ? "left:50%" : `right:50%`};width:${wd}%"></i></div>
+        <div class="wn">${facTxt(r.x)}</div></div>`; }).join("");
+    const sr = stRank && stRank.get(i);
+    paint(`<div class="wk"><span><b>#${w.rank_in_scope ?? "–"}</b> ${t("inScope")(esc(S.state || t("allStatesL")))}</span>
+      ${S.state !== LOCS.state[i] && sr ? `<span><b>#${sr[0]}</b> ${t("inScope")(esc(LOCS.state[i]))}</span>` : ""}
+      <span><b>${fx(w.expected_cases)}</b> ${t("expCases")}</span></div>`,
+      `<div class="wh">${t("factorsHead")}</div>${bars || `<p class="ws">${esc(w.note || t("noPred"))}</p>`}
+      <div class="wf">${t("factorsNote")}</div>`);
+  };
+  if (whyCache.has(key)) return render(whyCache.get(key));
+  if (whyBox.hidden || whyBox.dataset.id !== id) paint(`<p class="ws">${t("loading")}</p>`);
+  const q = new URLSearchParams({ freq: S.freq, locality: id, month: S.month, state: S.state, model: S.model });
+  fetch(`/api/why?${q}`).then(async r => r.status === 404 && !(await r.clone().json().catch(() => ({}))).error?.startsWith("No locality")
+      ? { error: t("restart") } : r.json())
+    .then(w => { if (!w.error) whyCache.set(key, w); if (S.selected === id) render(w); })
+    .catch(() => S.selected === id && render({ error: t("restart") }));
+}
+function select(id) {
+  // picking a locality that the last answer didn't mention clears that answer's white rings
+  if (focus.length && !focus.includes(id)) { focus = []; lastFocus = ""; }
+  if (!pinned.includes(id)) pinned.push(id);
+  S.selected = id; panelOpen = true; map.closeTooltip && map.eachLayer(l => l.closeTooltip && l.closeTooltip()); drawMap(false); requestAnimationFrame(() => clearOfPanel(id)); }
+// keep the chosen dot out from under the panel: if the panel would cover it, slide the map left
+function clearOfPanel(id) {
+  if (!idxOf.has(id) || whyBox.hidden) return;
+  const i = idxOf.get(id), p = map.latLngToContainerPoint([LOCS.lat[i], LOCS.lon[i]]), W = map.getSize().x;
+  const free = W - whyBox.offsetWidth - 24;                      // map width left of the panel
+  if (p.x > free - 110) map.panBy([p.x - free / 2, 0], { animate: true, duration: .45 });   // room for the code label
+}
+// clicking inside a highlighted municipality stops its highlight; elsewhere, clicking clears the selected locality
+function inRing(p, ring) { let ins = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if ((yi > p[1]) !== (yj > p[1]) && p[0] < (xj - xi) * (p[1] - yi) / (yj - yi) + xi) ins = !ins; }
+  return ins; }
+function muniAt(ll) {
+  const p = [ll.lng, ll.lat]; let hit = null;
+  muniFlash.eachLayer(l => { const g = l.feature.geometry;
+    const polys = g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : [];
+    if (polys.some(pg => inRing(p, pg[0]) && !pg.slice(1).some(h => inRing(p, h)))) hit = Math.floor(+l.feature.properties.code_muni / 10); });
+  return hit; }
+// a click inside a highlighted municipality (on the map or on a grey dot there) stops its highlight
+function unflash(ll) { const mu = munis.length ? muniAt(ll) : null;
+  if (mu === null) return false; munis = munis.filter(c => +c !== mu); drawMunis(false); return true; }
+// (clicking empty map no longer clears the selected locality: only clicking the locality again does)
+map.on("click", e => { unflash(e.latlng); });
+$("tlist").onclick = e => { const b = e.target.closest("button[data-l]"); if (!b) return;
+  if (pinned.includes(b.dataset.l)) { unpin(b.dataset.l); return; }
+  const t = targets.find(x => x.locality === b.dataset.l); if (!t) return;
+  // show the locality inside its whole municipality, so the municipality's pulse is visible too
+  const code = LOCS.code[idxOf.get(t.locality)], f = MUNI_GJ && MUNI_GJ.features.filter(x => Math.floor(+x.properties.code_muni / 10) === code);
+  if (f && f.length) map.fitBounds(L.geoJSON({ type: "FeatureCollection", features: f }).getBounds().pad(0.08), { maxZoom: 11, animate: false });
+  else map.setView([t.lat, t.lon], 11, { animate: false });
+  select(t.locality); };
+// hovering a row in the list rings its dot on the map
+let hoverMark = null;
+$("tlist").addEventListener("mouseover", e => { const b = e.target.closest("button[data-l]"); const id = b && b.dataset.l;
+  if (hoverMark) { hoverMark.remove(); hoverMark = null; }
+  if (!id || !idxOf.has(id) || id === S.selected) return; const i = idxOf.get(id);
+  hoverMark = L.marker([LOCS.lat[i], LOCS.lon[i]], { interactive: false, keyboard: false, zIndexOffset: 900,
+    icon: L.divIcon({ className: "selmark hov", iconSize: [0, 0], html: `<span class="ring"></span><span class="code">${esc(id)}</span>` }) }).addTo(map); });
+$("tlist").addEventListener("mouseleave", () => { if (hoverMark) { hoverMark.remove(); hoverMark = null; } });
+async function loadTargets(fit) {
+  const mapEl = $("map"); if (targets.length) mapEl.classList.add("dim");
+  const q = new URLSearchParams({ freq: S.freq, month: S.month, state: S.state, budget: S.budget, model: S.model });
+  [targets, ALL, MINE] = await Promise.all([fetch(`/api/targets?${q}`).then(r => r.json()), fetch(`/api/all?${q}`).then(r => r.json()),
+    fetch(`/api/mining?freq=${S.freq}&month=${S.month}`).then(r => r.json())]);
+  if (targets.length && mapEl.classList.contains("dim")) await new Promise(r => setTimeout(r, 200));
+  stateRanks(); drawMining(); drawMap(fit);
+  requestAnimationFrame(() => mapEl.classList.remove("dim"));
+}
+
+// ---------- discussions ----------
+const seenRows = new Set();
+async function loadList() {
+  const all = await (await fetch("/api/discussions")).json(), f = $("filter").value.toLowerCase();
+  const first = !seenRows.size;
+  $("dlist").innerHTML = all.filter(d => !f || d.title.toLowerCase().includes(f)).map(d =>
+    `<div class="row${seenRows.has(d.id) && !first ? "" : " in"}"><button class="item${cur && cur.id === d.id ? " on" : ""}" data-id="${d.id}"><span>${esc(d.title)}</span><span>${d.month ? `${d.freq === "weekly" ? esc(t("weekN")(d.month)) : esc(t("months")[d.month - 1])} · ${esc(d.state || t("allStatesL"))}` : esc(d.meta)}</span></button>` +
+    `<button class="del" data-del="${d.id}" aria-label="${t("del")}: ${esc(d.title)}" title="${t("del")}"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg></button></div>`).join("")
+    || `<div class="fine" style="text-align:left;padding:0 4px">${t("noDisc")}</div>`;
+  all.forEach(d => seenRows.add(d.id));
+}
+$("dlist").onclick = async e => {
+  const del = e.target.closest("button[data-del]");
+  if (del) { if (busy || !confirm(t("delQ"))) return;
+    const id = del.dataset.del, row = del.closest(".row");
+    const r = await fetch(`/api/discussions/${id}`, { method: "DELETE" });
+    if (!r.ok) return alert(t("delFail"));
+    row.classList.add("gone");
+    setTimeout(() => { if (cur && cur.id === id) $("newBtn").click(); else loadList(); }, 250);
+    return; }
+  const b = e.target.closest("button[data-id]"); if (!b || busy) return;
+  cur = await (await fetch(`/api/discussions/${b.dataset.id}`)).json();
+  if (cur.settings) { const f = cur.settings.freq || "monthly";
+    if (f !== S.freq) await setFreq(f, cur.settings); else { Object.assign(S, cur.settings); syncControls(); } }
+  if (S.selected && !pinned.includes(S.selected)) pinned.push(S.selected);
+  focus = cur.focus || []; munis = cur.munis || []; shown = 0; showThread({ instant: true }); swap($("mlist")); loadList(); loadTargets(false);
+  drawMunis(!focus.length); };
+$("filter").oninput = loadList;
+$("newBtn").onclick = () => { if (busy) return; cur = null; focus = []; munis = []; drawMunis(false); shown = 0; $("mlist").innerHTML = ""; started(false); swap(document.querySelector("#chat .hero")); loadList(); drawMap(true); $("q").focus(); };
+function swap(el) { if (!el) return; el.classList.remove("swap"); void el.offsetWidth; el.classList.add("swap"); }
+
+let shown = 0;   // messages already on screen: only newer ones animate in
+function started(on) { $("chat").classList.toggle("started", on);
+  $("q").placeholder = on ? t("askMore") : t("askNew"); }
+// "Claude" above each answer, with the official logo when app/assistant/claude-logo.svg (or .png) is there
+let HAS_LOGO = false;
+const who = () => `<div class="who">${HAS_LOGO ? '<img src="/logo" alt="">' : ""}Claude</div>`;
+function bubble(m, isNew, reveal) {
+  if (m.who === "user") return `<div class="m user${isNew ? " new" : ""}"><div class="b">${esc(m.text)}</div></div>`;
+  const body = md(m.text), n = (body.match(/<(p|ul)>/g) || []).length;
+  const html = body;
+  return `<div class="m bot${isNew ? " new" : ""}${reveal ? " reveal" : ""}" style="--d:${(n * 0.09).toFixed(2)}s">${who()}<div class="b">${html}</div>` +
+    (m.links && m.links.length ? `<div class="src links">${t("sources")}: ${m.links.map(l =>
+      `<a href="${esc(l.href)}" target="_blank" rel="noopener">${esc(l.label)} <span aria-hidden="true">↗</span></a>`).join("")}</div>` : "") +
+    `</div>`;
+}
+function showThread(opts = {}) {
+  const list = cur ? cur.display : [];
+  started(list.length > 0 || !!opts.pending || !!opts.error);
+  const html = list.map((m, k) => bubble(m, k >= shown, opts.reveal && k === list.length - 1 && m.who === "bot"));
+  if (opts.pending) html.push(bubble({ who: "user", text: opts.pending }, true),
+    `<div class="m bot new">${who()}<div class="think"><span class="dots"><i></i><i></i><i></i></span><span class="status" id="status">${t("thinking")}</span></div></div>`);
+  if (opts.error) html.push(`<div class="m bot err new"><div class="b">${esc(opts.error)}</div></div>`);
+  $("mlist").innerHTML = html.join("");
+  shown = list.length;
+  // stagger the answer's paragraphs
+  if (opts.srcIn) { const last = $("mlist").lastElementChild; if (last) { last.classList.remove("new"); last.classList.add("done-src"); } }
+  if (opts.reveal) document.querySelectorAll(".m.bot.reveal .b>*").forEach((el, k) => el.style.animationDelay = `${k * 0.09}s`);
+  $("msgs").scrollTo({ top: $("msgs").scrollHeight, behavior: opts.instant ? "auto" : "smooth" });
+}
+// the answer as it streams: drawn into one bubble at most once per frame; the thinking line steps aside
+let liveText = "", painting = false;
+// follow a streaming answer only until the reader scrolls up; follow again once they're back at the bottom.
+// (before, any position within 120 px of the bottom was pulled back down on every word, so scrolling up mid-answer failed)
+let follow = true;
+const atEnd = () => { const m = $("msgs"); return m.scrollHeight - m.scrollTop - m.clientHeight < 8; };
+const nearBottom = () => follow;
+$("msgs").addEventListener("wheel", e => { if (e.deltaY < 0) follow = false; }, { passive: true });
+$("msgs").addEventListener("scroll", () => { if (atEnd()) follow = true; }, { passive: true });
+$("msgs").addEventListener("touchmove", () => { if (!atEnd()) follow = false; }, { passive: true });
+// scrolling with the cursor over the composer (or the rest of the middle panel) scrolls the conversation
+$("chat").addEventListener("wheel", e => {
+  if (!$("chat").classList.contains("started") || e.target.closest("#msgs") || e.ctrlKey) return;
+  const t = e.target.closest("textarea"); if (t && t.scrollHeight > t.clientHeight) return;
+  if (e.deltaY < 0) follow = false;
+  $("msgs").scrollTop += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+}, { passive: true });
+function paintLive() {
+  if (painting) return; painting = true;
+  requestAnimationFrame(() => {
+    painting = false;
+    const think = document.querySelector(".think"), stick = nearBottom();
+    let live = document.querySelector(".m.bot.live");
+    if (!liveText) { if (live) live.remove(); if (think) think.parentElement.hidden = false; return; }
+    if (!live) { live = document.createElement("div"); live.className = "m bot live new"; live.innerHTML = who() + '<div class="b"></div>';
+      $("mlist").appendChild(live); }
+    if (think) think.parentElement.hidden = true;
+    live.querySelector(".b").innerHTML = md(liveText);
+    if (stick) $("msgs").scrollTop = $("msgs").scrollHeight;
+  });
+}
+function setStatus(t) {
+  const think = document.querySelector(".think"), live = document.querySelector(".m.bot.live");
+  if (live) live.remove();
+  if (think) think.parentElement.hidden = false; const el = $("status"); if (!el || el.textContent === t) return;
+  el.textContent = t; el.classList.remove("swap"); void el.offsetWidth; el.classList.add("swap"); }
+async function ask(q) {
+  q = q.trim(); if (!q || busy) return;
+  busy = true; $("send").disabled = true; $("q").value = ""; fit();
+  follow = true; showThread({ pending: q });
+  try {
+    const r = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ discussion: cur && cur.id, question: q, settings: { ...S, lang: LANG } }) });
+    if (!r.ok || !r.body) { const d = await r.json().catch(() => ({})); throw new Error(d.error || t("failed")); }
+    // progress arrives as one JSON object per line: {type: "step"}, then {type: "done"} or {type: "error"}
+    const rd = r.body.getReader(), dec = new TextDecoder(); let buf = "", done = null;
+    while (!done) {
+      const { value, done: end } = await rd.read();
+      if (value) buf += dec.decode(value, { stream: true });
+      if (end) buf += "\n";          // last line may come without a newline
+      let nl;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
+        if (!line) continue;
+        let ev = JSON.parse(line);
+        if (!ev.type && ev.display) ev = { type: "done", discussion: ev };   // a server from before streaming
+        if (ev.type === "step") { liveText = ""; setStatus(ev.text); }
+        else if (ev.type === "delta") { liveText += ev.text; paintLive(); }
+        else if (ev.type === "reset") { liveText = ""; setStatus(t("thinking")); }
+        else if (ev.type === "error") throw new Error(ev.error);
+        else if (ev.type === "done") done = ev.discussion;
+      }
+      if (end && !done) throw new Error(t("stopped"));
+    }
+    const streamed = !!liveText; liveText = "";
+    cur = done; focus = done.focus || []; munis = done.munis || []; drawMunis(munis.length > 0 && munis.length >= focus.length / 2); shown = cur.display.length - (streamed ? 0 : 1);
+    showThread({ reveal: !streamed, srcIn: streamed }); loadList(); drawMap(false);
+  } catch (e) { showThread({ error: e.message }); }
+  busy = false; $("send").disabled = !$("q").value.trim(); $("q").focus();
+}
+// edges bounce with the system's own rubber-band scrolling (macOS trackpads); "contain" keeps the bounce inside each
+// panel instead of moving the whole page. (A hand-made bounce here fought it and lagged.)
+$("msgs").style.overscrollBehavior = "contain"; document.querySelector("nav").style.overscrollBehavior = "contain";
+// composer: grows with the text; Enter sends, Shift+Enter starts a new line
+function fit() { const t = $("q"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 180) + "px"; }
+$("q").addEventListener("input", () => { fit(); $("send").disabled = busy || !$("q").value.trim(); });
+$("q").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); ask($("q").value); } });
+$("f").onsubmit = e => { e.preventDefault(); ask($("q").value); };
+const drawChips = () => $("chips").innerHTML = t(isWeekly() ? "chipsW" : "chips").map(c => `<button type="button">${esc(c)}</button>`).join("");
+drawChips();
+$("chips").onclick = e => { const b = e.target.closest("button"); if (b) ask(b.textContent); };
+
+// clicking the selected locality again (dot or list row) deselects it and stops the pulse
+// a second click on a pulsing locality stops it and its municipality; the panel then shows the latest one still pulsing
+function unpin(id) {
+  pinned = pinned.filter(x => x !== id);
+  if (S.selected === id) { S.selected = pinned[pinned.length - 1] || ""; if (!S.selected) panelOpen = false; }
+  drawMap(false);
+}
+function toggleSel(id) { if (pinned.includes(id)) unpin(id); else select(id); }
+// "Clear all": stops every pulsing locality and its municipality at once (shown while any are pulsing)
+function unpinAll() { pinned = []; S.selected = ""; panelOpen = false; focus = []; munis = []; drawMunis(false); drawMap(false); }
+function syncClearAll() {
+  let b = $("clearAll");
+  if (!b) { b = document.createElement("button"); b.id = "clearAll"; b.type = "button"; b.onclick = unpinAll;
+    $("map").appendChild(b); L.DomEvent.disableClickPropagation(b); }
+  const n = pinned.length + focus.length + munis.length;
+  b.textContent = pinned.length && !focus.length && !munis.length ? t("clearAll")(pinned.length) : t("clearMap");
+  b.classList.toggle("show", n > 0);
+}
+// ---------- settings ----------
+function fillMenus() {
+  $("sMonth").innerHTML = Array.from({ length: META.periods || 12 }, (_, i) => `<option value="${i + 1}">${periodFull(i + 1)}</option>`).join("");
+  $("sState").innerHTML = `<option value="">${t("allStates")}</option>` + META.states.map(s => `<option>${esc(s)}</option>`).join("");
+  syncControls();
+}
+// switch language: page text now; Claude answers in it from the next question on
+function setLang(l) {
+  LANG = l; localStorage.setItem("lang", l); document.documentElement.lang = l === "pt" ? "pt-BR" : "en";
+  document.querySelectorAll(".langsw button").forEach(b => b.setAttribute("aria-pressed", b.dataset.lang === l));
+  document.querySelectorAll("[data-i]").forEach(e => e.textContent = t(e.dataset.i));
+  document.querySelectorAll("[data-ih]").forEach(e => e.innerHTML = t(e.dataset.ih));
+  document.querySelectorAll("[data-it]").forEach(e => e.title = t(e.dataset.it));
+  document.querySelectorAll("[data-ip]").forEach(e => e.placeholder = t(e.dataset.ip));
+  $("navTog").querySelector("span").textContent = t("hidePanel");
+  const main = $("chat"); main.classList.add("relang"); setTimeout(() => main.classList.remove("relang"), 260);
+  setBig(document.body.classList.contains("big")); setNav(!document.body.classList.contains("navmin"));
+  started($("chat").classList.contains("started")); drawChips();
+  if (META) { fillMenus(); drawMap(false); loadList(); if (cur) { shown = 1e9; showThread({ instant: true }); } }
+}
+document.querySelectorAll(".langsw button").forEach(b => b.onclick = () => setLang(b.dataset.lang));
+function syncControls() { $("sModel").value = S.model; $("sMonth").value = S.month; $("sState").value = S.state; $("sBudget").value = S.budget; }
+["sModel", "sMonth", "sState", "sBudget"].forEach(id => $(id).onchange = () => {
+  S.model = $("sModel").value; S.month = +$("sMonth").value; S.state = $("sState").value;
+  S.budget = Math.max(1, Math.min(2000, +$("sBudget").value || 100)); loadTargets(true); });
+// monthly or weekly: each has its own models, periods and real-time data (the server keeps both)
+async function loadMeta() {
+  META = await (await fetch(`/api/meta?freq=${S.freq}`)).json();
+  // short names in the menu; the value stays the full run label the server knows
+  const short = m => /transformer/i.test(m) ? "Transformer" : /inla/i.test(m) ? "INLA" : m;
+  $("sModel").innerHTML = META.models.map(m => `<option value="${esc(m)}" title="${esc(m)}">${esc(short(m))}</option>`).join("");
+  document.querySelectorAll(".freqsw button").forEach(b => b.setAttribute("aria-pressed", b.dataset.freq === S.freq));
+  $("heroH").dataset.i = isWeekly() ? "heroW" : "hero"; $("heroH").textContent = t($("heroH").dataset.i); drawChips();
+}
+async function setFreq(f, settings) {
+  const kind = m => /transformer/i.test(m) ? "dl" : "inla", was = kind(S.model || "");
+  S.freq = f; localStorage.setItem("freq", f); await loadMeta();
+  if (f === "weekly" && META.unit !== "week") {      // a server started before weekly mode existed
+    alert(LANG === "pt" ? "O modo semanal precisa do servidor atualizado: pressione Ctrl-C e execute zsh app/assistant/start.sh."
+                        : "Weekly mode needs the updated server: press Ctrl-C, then run zsh app/assistant/start.sh.");
+    S.freq = "monthly"; localStorage.setItem("freq", "monthly"); await loadMeta(); }
+  if (settings) Object.assign(S, settings, { freq: f });
+  else { S.model = META.models.find(m => kind(m) === was) || META.default_model;   // keep INLA / Transformer
+    S.month = Math.min(S.month, META.periods); whyCache.clear(); }
+  fillMenus(); syncControls(); if (!settings) loadTargets(true);
+}
+document.querySelectorAll(".freqsw button").forEach(b => b.onclick = () => { if (busy || b.dataset.freq === S.freq) return;
+  reflow(() => {}); setFreq(b.dataset.freq); });
+(async () => {
+  await loadMeta();
+  fillMenus();
+  S.model = META.default_model; syncControls();
+  // "claude-opus-5-5" -> "Opus 5.5"
+  $("mdl").textContent = META.llm.replace(/^claude-/, "").replace(/-(\d+)-(\d+)$/, " $1.$2").replace(/-(\d+)$/, " $1").replace(/^\w/, c => c.toUpperCase());
+  HAS_LOGO = (await fetch("/logo", { method: "GET" }).catch(() => ({ ok: false }))).ok;
+  LOCS = await (await fetch("/api/locs")).json();
+  LOCS.id.forEach((id, i) => idxOf.set(id, i));
+  setLang(LANG); drawBg(); await loadTargets(true);
+  // show the map only once it sits at its opening view (no zoomed-out pile of dots, no jump)
+  // ...and once the map tiles for that view are in (or after 2.5 s at most, if the tile server is slow)
+  await Promise.race([new Promise(r => tiles.isLoading() ? tiles.once("load", r) : r()), new Promise(r => setTimeout(r, 2500))]);
+  requestAnimationFrame(() => $("map").classList.remove("boot"));
+})();
+</script>
+</body>
+</html>
