@@ -387,7 +387,7 @@ class H(BaseHTTPRequestHandler):
                                        "weeks": store.weeks, "months": MONTHS, "year": store.RT["year"], "llm": MODEL})
             if u.path == "/api/targets":
                 return self.send(200, store.targets(int(q.get("month", 1)), q.get("state") or None,
-                                                    int(q.get("budget", 100)), q.get("model")))
+                                                    int(q.get("budget", 200)), q.get("model")))
             if u.path in ("/api/munis", "/api/states"):
                 f = store.dir / ("munis.js" if u.path.endswith("munis") else "states.js")
                 t = f.read_text(encoding="utf-8")
@@ -440,7 +440,7 @@ class H(BaseHTTPRequestHandler):
             s = body.get("settings") or {}
             fr = "weekly" if s.get("freq") == "weekly" else "monthly"
             s = {"freq": fr, "model": s.get("model") or stores[fr].labels[stores[fr].model_index(None)], "month": int(s.get("month") or 1),
-                 "state": s.get("state") or "", "budget": int(s.get("budget") or 100),
+                 "state": s.get("state") or "", "budget": int(s.get("budget") or 200),
                  "selected": re.sub(r"[^A-Za-z0-9]", "", str(s.get("selected") or ""))[:12],
                  "lang": "pt" if s.get("lang") == "pt" else "en",
                  "pinned": codes(s.get("pinned")), "ringed": codes(s.get("ringed")),

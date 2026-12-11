@@ -261,7 +261,7 @@ body.navmin nav .new:hover{background:var(--panel2)}
     <label class="fld wide"><span data-i="model">Model</span><select id="sModel"></select></label>
     <label class="fld"><span data-i="planning">Planning on</span><select id="sMonth"></select></label>
     <label class="fld"><span data-i="scope">Scope</span><select id="sState"></select></label>
-    <label class="fld num"><span data-i="visits">Visits</span><input id="sBudget" type="number" min="1" max="2000" value="100"></label>
+    <label class="fld num"><span data-i="visits">Visits</span><input id="sBudget" type="number" min="1" max="2000" value="200"></label>
   </div>
   <span class="tag" id="tag" data-i="tag" data-it="tagT" title="Public outputs only: no case counts, no mining per locality, positions shifted up to 25 km">Public data · positions shifted up to 25 km</span>
   <div class="langsw" role="group" aria-label="Language"><button type="button" data-lang="en" aria-pressed="true">EN</button><button type="button" data-lang="pt" aria-pressed="false">PT</button></div>
@@ -303,7 +303,7 @@ body.navmin nav .new:hover{background:var(--panel2)}
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let META, cur = null, busy = false, targets = [], focus = [];
-const S = { freq: localStorage.getItem("freq") === "weekly" ? "weekly" : "monthly", model: "", month: 1, state: "", budget: 100, selected: "" };
+const S = { freq: localStorage.getItem("freq") === "weekly" ? "weekly" : "monthly", model: "", month: 1, state: "", budget: 200, selected: "" };
 // ---------- English / Portuguese
 const T = {
   en: { monthly: "Monthly", weekly: "Weekly", weekN: w => `Week ${w}`, weekOf: (w, a, b) => `Week ${w} · ${a}–${b}`,
@@ -544,11 +544,11 @@ function drawMap(fit) {
   else if (fit && !$("map").classList.contains("boot") && stateLayer.getLayers().length) map.fitBounds(stateLayer.getBounds(), { padding: [10, 10] });
   else if (fit && targets.length) map.setView([targets[0].lat, targets[0].lon], 8, { animate: !$("map").classList.contains("boot") });
   lastFocus = fk;
-  const key = targets.slice(0, 12).map(t => t.locality).join() + S.month + S.state;
+  const key = targets.slice(0, 10).map(t => t.locality).join() + S.month + S.state;
   const fresh = key !== drawMap.key; drawMap.key = key;
   $("tlist").classList.remove("fresh"); if (fresh) { void $("tlist").offsetWidth; $("tlist").classList.add("fresh"); }
   if (fresh) { $("mapLab").classList.remove("swap"); void $("mapLab").offsetWidth; $("mapLab").classList.add("swap"); }
-  $("tlist").innerHTML = targets.slice(0, 12).map(t => `<button data-l="${esc(t.locality)}" class="${focus.includes(t.locality) || pinned.includes(t.locality) ? "on" : ""}"><span><strong>${t.rank}.</strong> ${esc(t.locality)} · ${esc(t.municipality)}</span><span>${fx(t.expected)} ${T[LANG].exp}</span></button>`).join("");
+  $("tlist").innerHTML = targets.slice(0, 10).map(t => `<button data-l="${esc(t.locality)}" class="${focus.includes(t.locality) || pinned.includes(t.locality) ? "on" : ""}"><span><strong>${t.rank}.</strong> ${esc(t.locality)} · ${esc(t.municipality)}</span><span>${fx(t.expected)} ${T[LANG].exp}</span></button>`).join("");
   $("mapLab").textContent = t("mapLab")(LOCS.id.length.toLocaleString(), targets.length, periodFull(S.month), S.state || t("allStatesL"));
   $("listLab").textContent = focus.length ? t("topHl") : t("top");
   drawSel();
@@ -878,7 +878,7 @@ document.querySelectorAll(".langsw button").forEach(b => b.onclick = () => setLa
 function syncControls() { $("sModel").value = S.model; $("sMonth").value = S.month; $("sState").value = S.state; $("sBudget").value = S.budget; }
 ["sModel", "sMonth", "sState", "sBudget"].forEach(id => $(id).onchange = () => {
   S.model = $("sModel").value; S.month = +$("sMonth").value; S.state = $("sState").value;
-  S.budget = Math.max(1, Math.min(2000, +$("sBudget").value || 100)); loadTargets(true); });
+  S.budget = Math.max(1, Math.min(2000, +$("sBudget").value || 200)); loadTargets(true); });
 // monthly or weekly: each has its own models, periods and real-time data (the server keeps both)
 async function loadMeta() {
   META = await (await fetch(`/api/meta?freq=${S.freq}`)).json();
