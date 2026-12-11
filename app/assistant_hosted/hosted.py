@@ -30,6 +30,7 @@ LIMIT = int(os.environ.get("ASSISTANT_DAILY_LIMIT", "60"))
 PORT = int(os.environ.get("PORT", "8080"))
 DISC_ROOT = Path(os.environ.get("ASSISTANT_DISC_DIR", "/disc"))
 COUNT_FILE = DISC_ROOT / "_daily_count.json"
+MAX_BODY = 256 * 1024             # bytes accepted in one POST
 READY = threading.Event()       # set once server.main() has loaded the data
 STARTING = ("<!DOCTYPE html><meta charset=utf-8><meta http-equiv=refresh content=3><title>Aliado</title>"
             "<body style='font:16px system-ui;background:#081127;color:#eef2f6;display:grid;place-items:center;height:90vh'>"
@@ -144,6 +145,13 @@ class Hosted(server.H):
     def do_POST(self):
         if not self.authed() or self.starting():
             return
+        try:
+            size = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            size = -1
+        if not 0 <= size <= MAX_BODY:     # a question and the map state are a few KB; refuse anything huge or malformed
+            self.close_connection = True
+            return self.send(413, {"error": "Request too large."})
         if self.path.split("?")[0] == "/api/ask" and not take_question():
             self.send_response(200)
             self.send_header("Content-Type", "application/x-ndjson")
