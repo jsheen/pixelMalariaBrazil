@@ -150,6 +150,22 @@ header h1.brand{font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georg
 .whybox .acts{display:flex;flex-direction:column;gap:6px;margin-top:10px}
 .whybox .acts button{border:1px solid var(--border);background:var(--panel2);border-radius:999px;padding:6px 10px;font-size:12px;min-height:32px}
 .whybox .acts button:hover{border-color:var(--accent)}
+.whybox{padding:0;overflow:hidden;display:flex;flex-direction:column;max-height:calc(100% - 20px)}
+.whybox .whead{flex:none;position:relative;top:auto;margin:0;padding:7px 12px;display:flex;flex-direction:column;gap:3px;
+  background:transparent;border-radius:12px;border-bottom:1px solid transparent;transition:background .15s}
+.whybox .whead.tog{cursor:pointer}.whybox .whead.tog:hover{background:rgba(255,255,255,.04)}
+.whybox.open .whead{border-radius:12px 12px 0 0;border-bottom-color:var(--border)}
+.whybox .wid{display:flex;align-items:baseline;gap:6px;min-width:0;padding-right:54px}
+.whybox .wid .wt{flex:none;font-size:14px}
+.whybox .wid .ws{flex:1 1 auto;min-width:0;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.whybox .whead .wk{flex-direction:row;flex-wrap:wrap;gap:1px 10px;margin:0;font-size:12px}
+.whybox .whead .wk span{white-space:nowrap}
+.whybox .whead .wk b{min-width:0;font-size:12.5px}
+.whybox .whead .x{top:3px;right:4px;width:28px;height:28px;font-size:18px}
+.whybox .wchev{position:absolute;top:3px;right:32px;width:24px;height:28px;display:flex;align-items:center;justify-content:center;color:var(--sub);font-size:15px}
+.whybox .wchev i{font-style:normal;display:inline-block;transition:transform .2s}
+.whybox.open .wchev i{transform:rotate(180deg)}
+.whybox .wdrop{flex:1 1 auto;min-height:0;overflow-y:auto;padding:2px 14px 12px;animation:fadeup .25s ease both}
 .list.fresh button{animation:fadeup .35s ease both}
 .list.fresh button:nth-child(2){animation-delay:.03s}.list.fresh button:nth-child(3){animation-delay:.06s}
 .list.fresh button:nth-child(4){animation-delay:.09s}.list.fresh button:nth-child(5){animation-delay:.12s}
@@ -592,8 +608,10 @@ function drawSel() {
       setTimeout(() => { if (!S.selected || !panelOpen) whyBox.hidden = true; whyBox.classList.remove("out"); }, 200); }
     return; }
   const id = S.selected, i = idxOf.get(id), key = [S.freq, S.model, S.month, S.state, id].join("|");
-  const head = `<div class="whead"><button class="x" aria-label="${t("clearSel")}" id="selX">×</button>
-    <div class="wt">${esc(id)}</div><div class="ws">${esc(LOCS.state[i])} · ${esc(LOCS.mun[i])}</div></div>`;
+  const head = (stats, tog) => `<div class="whead${tog ? " tog" : ""}" id="wHead"${tog ? ` role="button" tabindex="0" aria-expanded="${whyOpen}"` : ""}>
+    <button class="x" aria-label="${t("clearSel")}" id="selX">×</button>
+    <div class="wid"><span class="wt">${esc(id)}</span><span class="ws" title="${esc(LOCS.state[i])} · ${esc(LOCS.mun[i])}">${esc(LOCS.state[i])} · ${esc(LOCS.mun[i])}</span></div>${stats}
+    ${tog ? `<span class="wchev" title="${whyOpen ? t("lessInfo") : t("moreInfo")}"><i aria-hidden="true">▾</i></span>` : ""}</div>`;
   const acts = `<div class="acts"><button data-q="${esc(t("qGo")(id))}">${t("goHere")}</button>
     <button data-q="${esc(t("qWhy")(id))}">${t("whyHere")}</button>
     <button data-q="${esc(t("qMun")(id))}">${t("restMun")}</button></div>`;
@@ -602,12 +620,15 @@ function drawSel() {
     const fresh = whyBox.hidden || whyBox.dataset.id !== id;
     whyBox.dataset.id = id; whyBox.classList.remove("out"); whyBox.hidden = false;
     if (fresh) { whyBox.scrollTop = 0; whyBox.classList.remove("scrolled"); }
-    whyBox.innerHTML = head + body + (more === undefined ? "" : whyOpen
-      ? `<div class="wmore">${more}${acts}</div><button class="wtog" id="wTog">${t("lessInfo")} <span aria-hidden="true">▴</span></button>`
-      : `<button class="wtog" id="wTog">${t("moreInfo")} <span aria-hidden="true">▾</span></button>`);
-    const tog = $("wTog"); if (tog) tog.onclick = () => { whyOpen = !whyOpen; drawSel(); };
+    const tog = more !== undefined;
+    whyBox.classList.toggle("open", tog && whyOpen);
+    whyBox.innerHTML = head(body, tog) + (tog && whyOpen ? `<div class="wdrop">${more}${acts}<button class="wtog" id="wLess">${t("lessInfo")} <span aria-hidden="true">▴</span></button></div>` : "");
+    if (tog) { const h = $("wHead"), flip = () => { whyOpen = !whyOpen; drawSel(); };
+      h.onclick = e => { if (!e.target.closest("#selX")) flip(); };
+      const less = $("wLess"); if (less) less.onclick = flip;
+      h.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flip(); } }; }
     if (fresh) { whyBox.classList.remove("in"); void whyBox.offsetWidth; whyBox.classList.add("in"); }
-    $("selX").onclick = () => { panelOpen = false; drawSel(); };
+    $("selX").onclick = e => { e.stopPropagation(); panelOpen = false; drawSel(); };
     whyBox.querySelectorAll("button[data-q]").forEach(b => b.onclick = () => ask(b.dataset.q));
   };
   const render = w => {
@@ -641,8 +662,8 @@ function select(id) {
 // keep the chosen dot out from under the panel: if the panel would cover it, slide the map left
 function clearOfPanel(id) {
   if (!idxOf.has(id) || whyBox.hidden) return;
-  const i = idxOf.get(id), p = map.latLngToContainerPoint([LOCS.lat[i], LOCS.lon[i]]), W = map.getSize().x;
-  const free = W - whyBox.offsetWidth - 24;                      // map width left of the panel
+  const i = idxOf.get(id), p = map.latLngToContainerPoint([LOCS.lat[i], LOCS.lon[i]]);
+  const free = map.getSize().x - whyBox.offsetWidth - 24;        // map width left of the panel
   if (p.x > free - 110) map.panBy([p.x - free / 2, 0], { animate: true, duration: .45 });   // room for the code label
 }
 // clicking inside a highlighted municipality stops its highlight; elsewhere, clicking clears the selected locality
