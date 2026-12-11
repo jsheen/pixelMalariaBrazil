@@ -426,6 +426,9 @@ function md(t) {
 // ---------- map ----------
 const map = L.map("map", { preferCanvas: true, doubleClickZoom: false, zoomSnap: 0.25, zoomDelta: 1, wheelPxPerZoomLevel: 90 }).setView([-5, -60], 4);
 const canvas = L.canvas({ padding: 0.3, tolerance: 7 });
+// boundaries and municipality shading sit in their own pane under the dots, so lines never cover a locality
+map.createPane("bounds").style.zIndex = 350;
+const boundsCanvas = L.canvas({ pane: "bounds", padding: 0.3 }), boundsSvg = L.svg({ pane: "bounds" });
 const tiles = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
   { maxZoom: 16, attribution: "Esri" }).addTo(map);
 const bgLayer = L.layerGroup().addTo(map), mineLayer = L.layerGroup().addTo(map), layer = L.layerGroup().addTo(map);
@@ -469,10 +472,10 @@ $("mineTog").onchange = drawMining;
 // municipality and state boundaries (same files as the targeting page)
 // municipalities an answer names are shaded white on the map
 let MUNI_GJ = null, munis = [];
-const muniFlash = L.geoJSON(null, { renderer: L.svg(), interactive: false,
+const muniFlash = L.geoJSON(null, { pane: "bounds", renderer: boundsSvg, interactive: false,
   style: { className: "munflash", color: "#ffffff", weight: 2, fillColor: "#ffffff", fillOpacity: .08 } }).addTo(map);
 // the selected locality's municipality is shaded with it; both stop only when the locality is clicked again
-const selFlash = L.geoJSON(null, { renderer: L.svg(), interactive: false,
+const selFlash = L.geoJSON(null, { pane: "bounds", renderer: boundsSvg, interactive: false,
   style: { className: "munflash", color: "#ffffff", weight: 2, fillColor: "#ffffff", fillOpacity: .08 } }).addTo(map);
 let pinned = [];      // every locality clicked on: it and its municipality pulse until it is clicked again
 function drawSelMuni() {
@@ -491,8 +494,8 @@ function drawMunis(fit) {
   muniFlash.addData({ type: "FeatureCollection", features: feats });
   if (fit) map.fitBounds(muniFlash.getBounds().pad(0.15), { maxZoom: 9 });
 }
-const muniLayer = L.geoJSON(null, { style: { color: "#3a4c72", weight: 0.6, fill: false }, interactive: false }),
-  stateLayer = L.geoJSON(null, { style: { color: "#c9d1d9", weight: 2, opacity: .85, fill: false }, interactive: false });
+const muniLayer = L.geoJSON(null, { pane: "bounds", renderer: boundsCanvas, style: { color: "#3a4c72", weight: 0.6, fill: false }, interactive: false }),
+  stateLayer = L.geoJSON(null, { pane: "bounds", renderer: boundsCanvas, style: { color: "#c9d1d9", weight: 2, opacity: .85, fill: false }, interactive: false });
 Promise.all([fetch("/api/munis").then(r => r.json()), fetch("/api/states").then(r => r.json())]).then(([m, st]) => {
   // some boundary features are GeometryCollections holding stray points, which Leaflet drew as a broken marker
   // image ("Marker"): keep only the polygon parts

@@ -30,6 +30,10 @@ LIMIT = int(os.environ.get("ASSISTANT_DAILY_LIMIT", "60"))
 PORT = int(os.environ.get("PORT", "8080"))
 DISC_ROOT = Path(os.environ.get("ASSISTANT_DISC_DIR", "/disc"))
 COUNT_FILE = DISC_ROOT / "_daily_count.json"
+READY = threading.Event()       # set once server.main() has loaded the data
+STARTING = ("<!DOCTYPE html><meta charset=utf-8><meta http-equiv=refresh content=3><title>Aliado</title>"
+            "<body style='font:16px system-ui;background:#081127;color:#eef2f6;display:grid;place-items:center;height:90vh'>"
+            "<p>Aliado is starting up (about 15 seconds)… this page will refresh by itself.</p>").encode()
 me = threading.local()          # the visitor of the request this thread is serving
 count_lock = threading.Lock()
 
@@ -119,16 +123,26 @@ class Hosted(server.H):
         self.end_headers()
         return False
 
+    def starting(self):
+        """While the data loads: the page says so and refreshes itself; API calls get a 503."""
+        if READY.is_set():
+            return False
+        if self.path.split("?")[0] in ("/", "/index.html"):
+            self.send(503, STARTING, "text/html; charset=utf-8")
+        else:
+            self.send(503, {"error": "Aliado is starting up; try again in a few seconds."})
+        return True
+
     def do_GET(self):
-        if self.authed():
+        if self.authed() and not self.starting():
             super().do_GET()
 
     def do_DELETE(self):
-        if self.authed():
+        if self.authed() and not self.starting():
             super().do_DELETE()
 
     def do_POST(self):
-        if not self.authed():
+        if not self.authed() or self.starting():
             return
         if self.path.split("?")[0] == "/api/ask" and not take_question():
             self.send_response(200)
@@ -141,7 +155,16 @@ class Hosted(server.H):
 
 
 if __name__ == "__main__":
-    # server.main() loads the data, then builds its server on 127.0.0.1; build ours on 0.0.0.0 with the password instead
-    server.ThreadingHTTPServer = lambda addr, handler: ThreadingHTTPServer(("0.0.0.0", PORT), Hosted)
+    # listen at once (visitors see "starting up" while the data loads); server.main() loads the data, then would build
+    # its own server on 127.0.0.1: give it a stand-in that marks us ready and keeps the process running instead
+    httpd = ThreadingHTTPServer(("0.0.0.0", PORT), Hosted)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+
+    class Ready:
+        def serve_forever(self):
+            READY.set()
+            print("Hosted: data loaded, serving", flush=True)
+            threading.Event().wait()
+    server.ThreadingHTTPServer = lambda addr, handler: Ready()
     print(f"Hosted: listening on 0.0.0.0:{PORT}, daily limit {LIMIT}, discussions in {DISC_ROOT}", flush=True)
     server.main()
