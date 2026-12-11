@@ -157,7 +157,7 @@ header h1.brand{font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georg
   background:transparent;border-radius:12px;border-bottom:1px solid transparent;transition:background .15s}
 .whybox .whead.tog{cursor:pointer}.whybox .whead.tog:hover{background:rgba(255,255,255,.04)}
 .whybox.open .whead{border-radius:12px 12px 0 0;border-bottom-color:var(--border)}
-.whybox .wid{display:flex;align-items:baseline;gap:6px;min-width:0;padding-right:54px}
+.whybox .wid{display:flex;align-items:baseline;gap:6px;min-width:0;padding-right:calc(var(--deselw,84px) + 24px)}
 .whybox .wid .wt{flex:none;font-size:14px}
 .whybox .wid .ws{flex:1 1 auto;min-width:0;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .whybox .wid.wrap{flex-wrap:wrap;row-gap:3px;padding-right:0}
@@ -167,8 +167,9 @@ header h1.brand{font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georg
 .whybox .whead .wk b{min-width:0;font-size:12.5px}
 .whybox .whead .wk.one{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .whybox .whead .wk.one b{font-size:inherit}
-.whybox .whead .x{top:4px;right:4px;width:28px;height:24px;font-size:18px}
-.whybox .wchev{position:absolute;top:4px;right:32px;width:24px;height:24px;display:flex;align-items:center;justify-content:center;color:var(--sub);font-size:15px}
+.whybox .desel{position:absolute;top:4px;right:4px;height:24px;padding:0 9px;border:1px solid var(--border);background:var(--panel2);color:var(--sub);border-radius:999px;font-size:11.5px;line-height:1}
+.whybox .desel:hover{border-color:var(--accent);color:var(--text)}
+.whybox .wchev{position:absolute;top:4px;right:var(--deselw,84px);width:24px;height:24px;display:flex;align-items:center;justify-content:center;color:var(--sub);font-size:15px}
 .whybox .wchev i{font-style:normal;display:inline-block;transition:transform .2s}
 .whybox.open .wchev i{transform:rotate(180deg)}
 .whybox .wdrop{flex:1 1 auto;min-height:0;overflow-y:auto;padding:2px 14px 12px;animation:fadeup .25s ease both}
@@ -353,7 +354,7 @@ const T = {
     allStates: "All states", allStatesL: "all states", top: "Top of the list", chosen: "Chosen localities", unchoose: "Remove from chosen", notOnList: "not on the list", topHl: "Top of the list · highlighted = in this discussion",
     mapLab: (n, k, m, sc) => `Map · ${n} localities · top ${k} in yellow · ${m} · ${sc}`,
     rankIn: (r, sc, e) => `#${r} in ${sc} · ${e} expected`, outside: (e, sc) => `${e} expected (outside ${sc})`, noPred: "no prediction this month",
-    selected: "Selected", clearSel: "Clear selection", refers: 'Questions now refer to this locality ("here", "this locality").',
+    selected: "Selected", clearSel: "Clear selection", desel: "Deselect", deselTip: "Stop highlighting this locality and remove it from Chosen localities", refers: 'Questions now refer to this locality ("here", "this locality").',
     goHere: "Should I go here?", whyHere: "Why is it ranked here?", restMun: "Rest of its municipality?",
     qGo: id => `Should I go to ${id} this month?`, qWhy: id => `Why is ${id} ranked where it is this month?`,
     qMun: id => `How does ${id} compare with the rest of its municipality?`,
@@ -380,7 +381,7 @@ const T = {
     allStates: "Todos os estados", allStatesL: "todos os estados", top: "Topo da lista", chosen: "Localidades escolhidas", unchoose: "Remover das escolhidas", notOnList: "fora da lista", topHl: "Topo da lista · destacadas = nesta conversa",
     mapLab: (n, k, m, sc) => `Mapa · ${n} localidades · ${k} primeiras em amarelo · ${m} · ${sc}`,
     rankIn: (r, sc, e) => `#${r} em ${sc} · ${e} esperados`, outside: (e, sc) => `${e} esperados (fora de ${sc})`, noPred: "sem previsão este mês",
-    selected: "Selecionada", clearSel: "Limpar seleção", refers: 'As perguntas agora se referem a esta localidade ("aqui", "esta localidade").',
+    selected: "Selecionada", clearSel: "Limpar seleção", desel: "Desmarcar", deselTip: "Parar de destacar esta localidade e removê-la das escolhidas", refers: 'As perguntas agora se referem a esta localidade ("aqui", "esta localidade").',
     goHere: "Devo ir aqui?", whyHere: "Por que está nesta posição?", restMun: "E o resto do município?",
     qGo: id => `Devo ir a ${id} este mês?`, qWhy: id => `Por que ${id} está nesta posição este mês?`,
     qMun: id => `Como ${id} se compara com o resto do seu município?`,
@@ -491,7 +492,7 @@ const muniFlash = L.geoJSON(null, { pane: "bounds", renderer: boundsSvg, interac
 // the selected locality's municipality is shaded with it; both stop only when the locality is clicked again
 const selFlash = L.geoJSON(null, { pane: "bounds", renderer: boundsSvg, interactive: false,
   style: { className: "munflash", color: "#ffffff", weight: 2, fillColor: "#ffffff", fillOpacity: .08 } }).addTo(map);
-let pinned = [];      // every locality clicked on: it and its municipality pulse until it is clicked again
+let pinned = [];      // every locality clicked on: it and its municipality pulse until deselected
 function drawSelMuni() {
   selFlash.clearLayers();
   if (!MUNI_GJ || !pinned.length) return;
@@ -640,7 +641,7 @@ function drawSel() {
     return; }
   const id = S.selected, i = idxOf.get(id), key = [S.freq, S.model, S.month, S.state, id].join("|");
   const head = (stats, tog) => `<div class="whead${tog ? " tog" : ""}" id="wHead"${tog ? ` role="button" tabindex="0" aria-expanded="${whyOpen}"` : ""}>
-    <button class="x" aria-label="${t("clearSel")}" id="selX">×</button>
+    <button type="button" class="desel" id="selX" title="${t("deselTip")}">${t("desel")}</button>
     <div class="wid"><span class="wt">${esc(id)}</span><span class="ws" title="${esc(LOCS.state[i])} · ${esc(LOCS.mun[i])}">${esc(UF_AB(LOCS.state[i]))} · ${esc(LOCS.mun[i])}</span></div>${stats}
     ${tog ? `<span class="wchev" title="${whyOpen ? t("lessInfo") : t("moreInfo")}"><i aria-hidden="true">▾</i></span>` : ""}</div>`;
   const acts = `<div class="acts"><button data-q="${esc(t("qGo")(id))}">${t("goHere")}</button>
@@ -667,7 +668,8 @@ function drawSel() {
       const one = whyBox.querySelector(".wk.one"); if (one) fit(one, 9.5);
       h.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flip(); } }; }
     if (fresh) { whyBox.classList.remove("in"); void whyBox.offsetWidth; whyBox.classList.add("in"); }
-    $("selX").onclick = e => { e.stopPropagation(); panelOpen = false; drawSel(); };
+    $("selX").onclick = e => { e.stopPropagation(); unpin(id); };
+    whyBox.style.setProperty("--deselw", ($("selX").offsetWidth + 8) + "px");
     whyBox.querySelectorAll("button[data-q]").forEach(b => b.onclick = () => ask(b.dataset.q));
   };
   const render = w => {
@@ -729,7 +731,6 @@ function zoomTo(id) { const i = idxOf.get(id);
   if (f && f.length) map.fitBounds(L.geoJSON({ type: "FeatureCollection", features: f }).getBounds().pad(0.08), { maxZoom: 11, animate: false });
   else map.setView([LOCS.lat[i], LOCS.lon[i]], 11, { animate: false }); }
 $("tlist").onclick = e => { const b = e.target.closest("button[data-l]"); if (!b) return;
-  if (pinned.includes(b.dataset.l)) { unpin(b.dataset.l); return; }
   if (!idxOf.has(b.dataset.l)) return; zoomTo(b.dataset.l); select(b.dataset.l); };
 // "Chosen localities": every locality clicked on the map or in the list, in the order chosen; the current one is highlighted
 function drawChosen() {
@@ -909,14 +910,13 @@ const drawChips = () => $("chips").innerHTML = t(isWeekly() ? "chipsW" : "chips"
 drawChips();
 $("chips").onclick = e => { const b = e.target.closest("button"); if (b) ask(b.textContent); };
 
-// clicking the selected locality again (dot or list row) deselects it and stops the pulse
-// a second click on a pulsing locality stops it and its municipality; the panel then shows the latest one still pulsing
+// a locality stops pulsing only through "Deselect" in its box or × in "Chosen localities"; the panel then shows the latest one still pulsing
 function unpin(id) {
   pinned = pinned.filter(x => x !== id);
   if (S.selected === id) { S.selected = pinned[pinned.length - 1] || ""; if (!S.selected) panelOpen = false; }
   drawMap(false);
 }
-function toggleSel(id) { if (pinned.includes(id)) unpin(id); else select(id); }
+function toggleSel(id) { select(id); }   // clicking a pulsing locality again just shows its box again
 // "Clear all": stops every pulsing locality and its municipality at once (shown while any are pulsing)
 function unpinAll() { pinned = []; S.selected = ""; panelOpen = false; focus = []; munis = []; drawMunis(false); drawMap(false); }
 function syncClearAll() {
