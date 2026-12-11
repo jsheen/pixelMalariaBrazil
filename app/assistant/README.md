@@ -34,16 +34,17 @@ zsh app/assistant/start.sh     # starts the server with that key and opens http:
 Privacy: questions, public outputs and the risk-factor multipliers above go to the Anthropic API. Discussions saved before the switch to public
 data (in `app/data/assistant_discussions/`) may hold private numbers: delete them.
 
-## To do: weekly transformer risk factors
+## Weekly transformer risk factors (cluster)
 
-The weekly transformer still shows one approximate combined bar ("Recent cases, cases nearby, forest, population and
-mining"), where the other three runs show one bar per input. Its breakdown on the real-time inputs needs the weekly
-panel (1.7 GB), which is too big for an 8 GB laptop alongside everything else, so it runs on the cluster:
+Done 2026-12-11 (job 1524508): the weekly transformer now shows one bar per input, like the other three runs. Check
+line: |log expected difference| median 0.0070, 99th pct 0.0347 (GPU rounding; small next to the bars). Its breakdown
+on the real-time inputs needs the weekly panel (1.7 GB), too big for an 8 GB laptop, so to redo it run on the cluster:
 
 1. `squeue -u jsheen` on the cluster: no running job may be reading the files copied in step 2.
-2. From the laptop, copy the script, the job and the weekly real-time inputs (~150 MB):
+2. From the laptop, copy the script, the job, the dl/ modules it imports and the weekly real-time inputs (~150 MB):
    ```
    rsync -avR app/assistant/explain_realtime_dl.py cluster/assistant/explain_realtime_dl_weekly.sh jsheen@login.rc.fas.harvard.edu:pixelMalariaBrazil/
+   rsync -avuR dl/explain_holdout.py dl/predict_realtime.py dl/model.py dl/train.py dl/neighbours/predict_realtime_nb.py jsheen@login.rc.fas.harvard.edu:pixelMalariaBrazil/
    rsync -av ~/pixelMalariaBrazil_secrets/realtime_weekly/{transformer_cases_2024.csv.gz,transformer_layers_2024.csv.gz,transformer_defo_2024.csv.gz,mining_realtime_2024.csv.gz,mining_realtime_lookback_2024.csv.gz,neighbour_features_realtime_2024_4wk.npz,entered_share_2024.csv} jsheen@login.rc.fas.harvard.edu:pixelMalariaBrazil_secrets/realtime_weekly/
    ```
 3. On the cluster: `cd ~/pixelMalariaBrazil && mkdir -p logs && sbatch cluster/assistant/explain_realtime_dl_weekly.sh`

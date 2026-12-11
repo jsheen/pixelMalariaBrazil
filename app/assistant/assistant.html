@@ -158,9 +158,13 @@ header h1.brand{font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georg
 .whybox .wid{display:flex;align-items:baseline;gap:6px;min-width:0;padding-right:54px}
 .whybox .wid .wt{flex:none;font-size:14px}
 .whybox .wid .ws{flex:1 1 auto;min-width:0;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.whybox .wid.wrap{flex-wrap:wrap;row-gap:1px}
+.whybox .wid.wrap .ws{flex-basis:100%;margin-right:-54px}
 .whybox .whead .wk{flex-direction:row;flex-wrap:wrap;gap:1px 10px;margin:0;font-size:12px}
 .whybox .whead .wk span{white-space:nowrap}
 .whybox .whead .wk b{min-width:0;font-size:12.5px}
+.whybox .whead .wk.one{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.whybox .whead .wk.one b{font-size:inherit}
 .whybox .whead .x{top:3px;right:4px;width:28px;height:28px;font-size:18px}
 .whybox .wchev{position:absolute;top:3px;right:32px;width:24px;height:28px;display:flex;align-items:center;justify-content:center;color:var(--sub);font-size:15px}
 .whybox .wchev i{font-style:normal;display:inline-block;transition:transform .2s}
@@ -344,7 +348,7 @@ const T = {
     qMun: id => `How does ${id} compare with the rest of its municipality?`,
     noDisc: "No discussions yet.", del: "Delete", delQ: "Delete this discussion? This can't be undone.", delFail: "Couldn't delete it.",
     sources: "Sources", looked: "Looked up", inScope: sc => `in ${sc}`, restart: "This panel needs the updated server: in its terminal press Ctrl-C, then run zsh app/assistant/start.sh.", rankState: (r, st, n) => `#${r} of ${n} in ${st}`, expCases: "expected cases", loading: "Loading…",
-    factorsHead: "Risk factors vs a typical locality", moreInfo: "See more info", lessInfo: "Show less", clearAll: n => `Clear ${n === 1 ? "selection" : `all ${n} selected`}`, clearMap: "Clear all highlights", factorsNote: "Red raises the prediction, blue lowers it. Cases, alerts and maps are as known on the planning day.", thinking: "Thinking…", exp: "exp.", failed: "Request failed",
+    factorsHead: "Risk factors vs a typical locality", moreInfo: "See more info", lessInfo: "Show less", clearAll: n => `Clear ${n === 1 ? "selection" : `all ${n} selected`}`, clearMap: "Clear all highlights", factorsNote: "Each bar compares this locality with a typical one: red means its value raises the prediction compared with a typical locality, blue lowers it. A blue bar can mean less of something risky than usual (e.g. less mining nearby than the average locality). Cases, alerts and maps are as known on the planning day.", thinking: "Thinking…", exp: "exp.", failed: "Request failed",
     stopped: "The server stopped before answering. Check its terminal for an error, then restart it with zsh app/assistant/start.sh.",
     months: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] },
   pt: { monthly: "Mensal", weekly: "Semanal", weekN: w => `Semana ${w}`, weekOf: (w, a, b) => `Semana ${w} · ${a}–${b}`,
@@ -369,7 +373,7 @@ const T = {
     qMun: id => `Como ${id} se compara com o resto do seu município?`,
     noDisc: "Nenhuma conversa ainda.", del: "Excluir", delQ: "Excluir esta conversa? Isso não pode ser desfeito.", delFail: "Não foi possível excluir.",
     sources: "Fontes", looked: "Consultado", inScope: sc => `em ${sc}`, restart: "Este painel precisa do servidor atualizado: no terminal dele pressione Ctrl-C e rode zsh app/assistant/start.sh.", rankState: (r, st, n) => `#${r} de ${n} em ${st}`, expCases: "casos esperados", loading: "Carregando…",
-    factorsHead: "Fatores de risco vs uma localidade típica", moreInfo: "Ver mais informações", lessInfo: "Mostrar menos", clearAll: n => n === 1 ? "Limpar seleção" : `Limpar as ${n} selecionadas`, clearMap: "Limpar todos os destaques", factorsNote: "Vermelho aumenta a previsão, azul diminui. Casos, alertas e mapas como se sabia no dia do planejamento.", thinking: "Pensando…", exp: "esp.", failed: "A solicitação falhou",
+    factorsHead: "Fatores de risco vs uma localidade típica", moreInfo: "Ver mais informações", lessInfo: "Mostrar menos", clearAll: n => n === 1 ? "Limpar seleção" : `Limpar as ${n} selecionadas`, clearMap: "Limpar todos os destaques", factorsNote: "Cada barra compara esta localidade com uma típica: vermelho significa que o seu valor aumenta a previsão em relação a uma localidade típica, azul diminui. Uma barra azul pode significar menos de algo arriscado do que o normal (ex.: menos garimpo próximo do que a localidade média). Casos, alertas e mapas como se sabia no dia do planejamento.", thinking: "Pensando…", exp: "esp.", failed: "A solicitação falhou",
     stopped: "O servidor parou antes de responder. Veja o erro no terminal e reinicie com zsh app/assistant/start.sh.",
     months: ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"] } };
 const FACT_PT = {
@@ -601,6 +605,8 @@ const lab = l => { if (FACT_SHORT[l]) return FACT_SHORT[l][LANG === "pt" ? 1 : 0
   if (LANG !== "pt") return l; if (FACT_PT[l]) return FACT_PT[l];
   const m = l.match(/^(.*?) (\((?:as entered|alerts published|as known|last year's map)[^)]*\))$/);
   return m && GROUP_PT[m[1]] ? `${GROUP_PT[m[1]]} ${SUFFIX_PT[m[2]] || m[2]}` : l; };
+const UF = { "Acre": "AC", "Amapá": "AP", "Amazonas": "AM", "Maranhão": "MA", "Mato Grosso": "MT", "Pará": "PA", "Rondônia": "RO", "Roraima": "RR", "Tocantins": "TO" };
+const UF_AB = st => UF[st] || st;
 let panelOpen = false, whyOpen = false, whyFor = "";   // the panel starts compact; "See more info" opens the rest
 function drawSel() {
   if (!S.selected || !idxOf.has(S.selected) || !panelOpen) {
@@ -610,7 +616,7 @@ function drawSel() {
   const id = S.selected, i = idxOf.get(id), key = [S.freq, S.model, S.month, S.state, id].join("|");
   const head = (stats, tog) => `<div class="whead${tog ? " tog" : ""}" id="wHead"${tog ? ` role="button" tabindex="0" aria-expanded="${whyOpen}"` : ""}>
     <button class="x" aria-label="${t("clearSel")}" id="selX">×</button>
-    <div class="wid"><span class="wt">${esc(id)}</span><span class="ws" title="${esc(LOCS.state[i])} · ${esc(LOCS.mun[i])}">${esc(LOCS.state[i])} · ${esc(LOCS.mun[i])}</span></div>${stats}
+    <div class="wid"><span class="wt">${esc(id)}</span><span class="ws" title="${esc(LOCS.state[i])} · ${esc(LOCS.mun[i])}">${esc(UF_AB(LOCS.state[i]))} · ${esc(LOCS.mun[i])}</span></div>${stats}
     ${tog ? `<span class="wchev" title="${whyOpen ? t("lessInfo") : t("moreInfo")}"><i aria-hidden="true">▾</i></span>` : ""}</div>`;
   const acts = `<div class="acts"><button data-q="${esc(t("qGo")(id))}">${t("goHere")}</button>
     <button data-q="${esc(t("qWhy")(id))}">${t("whyHere")}</button>
@@ -626,6 +632,14 @@ function drawSel() {
     if (tog) { const h = $("wHead"), flip = () => { whyOpen = !whyOpen; drawSel(); };
       h.onclick = e => { if (!e.target.closest("#selX")) flip(); };
       const less = $("wLess"); if (less) less.onclick = flip;
+      // shrink the place name and the numbers line until each fits on one line
+      // (a place name too long for beside the code moves to its own full-width line instead)
+      const fit = (el, min) => { let fs = 12; el.style.fontSize = fs + "px";
+        while (el.scrollWidth > el.clientWidth && fs > min) el.style.fontSize = (fs -= .5) + "px";
+        return el.scrollWidth <= el.clientWidth; };
+      const ws = whyBox.querySelector(".wid .ws");
+      if (ws && !fit(ws, 10.5)) { ws.parentNode.classList.add("wrap"); fit(ws, 9.5); }
+      const one = whyBox.querySelector(".wk.one"); if (one) fit(one, 9.5);
       h.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flip(); } }; }
     if (fresh) { whyBox.classList.remove("in"); void whyBox.offsetWidth; whyBox.classList.add("in"); }
     $("selX").onclick = e => { e.stopPropagation(); panelOpen = false; drawSel(); };
@@ -640,9 +654,10 @@ function drawSel() {
         <div class="wb"><i class="mid"></i><i class="bar ${up ? "up" : "dn"}" style="${up ? "left:50%" : `right:50%`};width:${wd}%"></i></div>
         <div class="wn">${facTxt(r.x)}</div></div>`; }).join("");
     const sr = stRank && stRank.get(i);
-    paint(`<div class="wk"><span><b>#${w.rank_in_scope ?? "–"}</b> ${t("inScope")(esc(S.state || t("allStatesL")))}</span>
-      ${S.state !== LOCS.state[i] && sr ? `<span><b>#${sr[0]}</b> ${t("inScope")(esc(LOCS.state[i]))}</span>` : ""}
-      <span><b>${fx(w.expected_cases)}</b> ${t("expCases")}</span></div>`,
+    // one line: rank in the chosen scope, rank in its own state (if different), expected cases; the full wording on hover
+    const r1 = w.rank_in_scope ?? "–", r2 = S.state !== LOCS.state[i] && sr ? sr[0] : null, ec = fx(w.expected_cases);
+    const full = [`#${r1} ${t("inScope")(S.state || t("allStatesL"))}`, r2 && `#${r2} ${t("inScope")(LOCS.state[i])}`, `${ec} ${t("expCases")}`].filter(Boolean).join(" · ");
+    paint(`<div class="wk one" title="${esc(full)}"><b>#${r1}</b> ${esc(S.state ? UF_AB(S.state) : t("allStatesL"))}${r2 ? ` · <b>#${r2}</b> ${esc(UF_AB(LOCS.state[i]))}` : ""} · <b>${ec}</b> ${t("exp")}</div>`,
       `<div class="wh">${t("factorsHead")}</div>${bars || `<p class="ws">${esc(w.note || t("noPred"))}</p>`}
       <div class="wf">${t("factorsNote")}</div>`);
   };
