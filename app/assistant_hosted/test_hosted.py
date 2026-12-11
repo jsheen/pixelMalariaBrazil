@@ -102,7 +102,7 @@ def site():
             if proc.poll() is not None or time.perf_counter() - t0 > 30:
                 pytest.exit("hosted.py did not start:\n" + proc.stdout.read())
             time.sleep(0.1)
-    first_api = req(base, "/api/meta", timeout=5)
+    first_api = req(base, "/api/meta", timeout=90)   # waits for the data instead of failing
     while req(base, "/", timeout=10)[0] != 200:
         if time.perf_counter() - t0 > 90:
             proc.kill()
@@ -125,11 +125,12 @@ def base(site):
 # =================================================================== startup
 @local_only
 def test_starting_page_while_loading(site):
-    """Visitors who arrive while the data loads get a page that refreshes itself, not a broken map."""
+    """Visitors who arrive while the data loads get a page that refreshes itself, not a broken map; an API call
+    made then (a page left open while the machine slept) waits for the data and succeeds."""
     st, h, b, _ = site["first"]
     assert st == 503 and b"refresh" in b and b"starting up" in b
     st, _, b, _ = site["first_api"]
-    assert st == 503 and "starting up" in json.loads(b)["error"]
+    assert st == 200
 
 
 @local_only

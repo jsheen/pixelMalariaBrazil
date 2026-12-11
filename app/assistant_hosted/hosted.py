@@ -36,6 +36,7 @@ DISC_ROOT = Path(os.environ.get("ASSISTANT_DISC_DIR", "/disc"))
 COUNT_FILE = DISC_ROOT / "_daily_count.json"
 MAX_BODY = 256 * 1024             # bytes accepted in one POST
 READY = threading.Event()       # set once server.main() has loaded the data
+API_WAIT = float(os.environ.get("ASSISTANT_API_WAIT", "60"))   # seconds an API call waits for the data to load
 STARTING = ("<!DOCTYPE html><meta charset=utf-8><meta http-equiv=refresh content=3><title>Aliado</title>"
             "<body style='font:16px system-ui;background:#081127;color:#eef2f6;display:grid;place-items:center;height:90vh'>"
             "<p>Aliado is starting up (about 15 seconds)… this page will refresh by itself.</p>").encode()
@@ -233,13 +234,16 @@ class Hosted(server.H):
         return False
 
     def starting(self):
-        """While the data loads: the page says so and refreshes itself; API calls get a 503."""
+        """While the data loads: the page says so and refreshes itself; API calls wait for it (a question sent from a
+        page left open while the machine slept wakes it, ~15 s), and get a 503 only if loading takes over a minute."""
         if READY.is_set():
             return False
         if self.path.split("?")[0] in ("/", "/index.html"):
             self.send(503, STARTING, "text/html; charset=utf-8")
-        else:
-            self.send(503, {"error": "Aliado is starting up; try again in a few seconds."})
+            return True
+        if READY.wait(API_WAIT):
+            return False
+        self.send(503, {"error": "Aliado is starting up; try again in a few seconds."})
         return True
 
     def do_GET(self):
