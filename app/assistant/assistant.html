@@ -323,7 +323,7 @@ body.navmin nav .new:hover{background:var(--panel2)}
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let META, cur = null, busy = false, targets = [], focus = [];
-const S = { freq: localStorage.getItem("freq") === "weekly" ? "weekly" : "monthly", model: "", month: 1, state: "", budget: 200, selected: "" };
+const S = { freq: localStorage.getItem("freq") === "monthly" ? "monthly" : "weekly", model: "", month: 1, state: "Amazonas", budget: 200, selected: "" };   // opens weekly (unless you last chose monthly), on all of Amazonas
 // ---------- English / Portuguese
 const T = {
   en: { monthly: "Monthly", weekly: "Weekly", weekN: w => `Week ${w}`, weekOf: (w, a, b) => `Week ${w} · ${a}–${b}`,

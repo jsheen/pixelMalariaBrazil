@@ -1,0 +1,23 @@
+# Filled in by deploy.sh (APP_NAME, REGION)
+app = "APP_NAME"
+primary_region = "REGION"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"      # sleeps when nobody is using it (billed only while running)
+  auto_start_machines = true
+  min_machines_running = 0
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "2gb"                   # 1 GB ran out loading the weekly transformer's risk factors
+
+swap_size_mb = 1024
+
+[mounts]
+  source = "aliado_disc"           # saved discussions and the daily question count survive restarts
+  destination = "/disc"
+
+[env]
+  ASSISTANT_DAILY_LIMIT = "60"
