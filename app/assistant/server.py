@@ -392,7 +392,8 @@ class H(BaseHTTPRequestHandler):
             fr = "weekly" if s.get("freq") == "weekly" else "monthly"
             s = {"freq": fr, "model": s.get("model") or stores[fr].labels[stores[fr].model_index(None)], "month": int(s.get("month") or 1),
                  "state": s.get("state") or "", "budget": int(s.get("budget") or 100),
-                 "selected": re.sub(r"[^A-Za-z0-9]", "", str(s.get("selected") or ""))[:12]}
+                 "selected": re.sub(r"[^A-Za-z0-9]", "", str(s.get("selected") or ""))[:12],
+                 "lang": "pt" if s.get("lang") == "pt" else "en"}
         except Exception as e:
             return self.send(400, {"error": str(e)})
         # stream progress, one JSON object per line: {"type": "step"} ..., then {"type": "done"} or {"type": "error"}
