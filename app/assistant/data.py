@@ -63,6 +63,8 @@ RT_GROUP_DL = "Recent cases, cases nearby, forest, population and mining (as kno
 # per-input real-time terms (app/assistant/realtime_parts_zinb2_nb.R -> app/data/realtime_parts_mining.js)
 PARTS_FILE = APP / "data" / "realtime_parts_mining.js"
 PART_LABEL = {"cases": "Cases here: last month and past 12 months (as entered + nowcast)",
+              "cases_last": "Cases here last month (as entered + nowcast)",          # realtime_parts_split_*.R
+              "cases_early": "Cases here, mean of the past 12 months (as entered + nowcast)",
               "nearby": "Cases in nearby localities (as entered + nowcast)",
               "forest": "Forest area (last year's map)", "pop": "Population (last year's map)",
               "edge": "Forest edge change (latest known)",
@@ -374,14 +376,14 @@ class Store:
                 if abs(d) >= 0.005:
                     rows.append((abs(d), {"term": self.term_label(t), "times_typical_locality": r2(math.exp(d), 2)}))
             j = i * self.P + month - 1
-            if live and self.parts and self.parts[0] == mi and not np.isnan(self.parts[1]["cases"][j]):
+            if live and self.parts and self.parts[0] == mi and not np.isnan(next(iter(self.parts[1].values()))[j]):
                 for p, a in self.parts[1].items():      # each input as known on the planning day, vs the month's average
                     if (p, month) not in self._pmean:
                         self._pmean[(p, month)] = float(np.nanmean(a[month - 1::self.P]))
                     d = a[j] - self._pmean[(p, month)]
                     if abs(d) >= 0.005:
-                        lab = PART_LABEL[p] if self.unit == "month" else \
-                            PART_LABEL[p].replace("last month and past 12 months", "last week and past 52 weeks")
+                        lab = PART_LABEL[p] if self.unit == "month" else PART_LABEL[p].replace(
+                            "last month", "last week").replace("past 12 months", "past 52 weeks")
                         rows.append((abs(d), {"term": lab, "times_typical_locality": r2(math.exp(d), 2)}))
             elif live:    # the replaced terms as the model used them on the 10th, vs the typical locality's, also real time
                 d = rt + dnc - self.rt_mean(mi, month)
