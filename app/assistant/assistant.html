@@ -312,7 +312,7 @@ body.navmin nav .new:hover{background:var(--panel2)}
   <aside aria-label="Map">
     <div class="maphead"><div class="lab" id="mapLab">Map · target list</div><button id="bigBtn" aria-pressed="false"></button></div>
     <div id="map" class="boot"></div>
-    <div class="legend"><span><i style="background:var(--yellow)"></i><b data-i="onList" style="font-weight:inherit">On the target list</b></span><span><i style="background:#7586a3"></i><b data-i="others" style="font-weight:inherit">Other localities</b></span>
+    <div class="legend"><span><i style="background:var(--yellow)"></i><b data-i="onList" style="font-weight:inherit">On the target list</b></span><span><i style="background:#a9bad6"></i><b data-i="others" style="font-weight:inherit">Other localities</b></span>
       <span data-i="shifted">Positions shifted up to 25 km for privacy</span><input type="checkbox" id="mineTog" hidden></div>
     <div class="lab" id="listLab">Top of the list</div>
     <div class="list" id="tlist"></div>
@@ -451,14 +451,17 @@ function info(i) {
 }
 // grey dots: as big as the yellow ones when zoomed in, smaller when zoomed out so 15,000 of them don't cover the map
 const bgStyle = () => { const z = map.getZoom();
-  return z >= 9 ? [5.5, .45] : z >= 8 ? [5, .45] : z >= 7 ? [4, .4] : z >= 6 ? [2.8, .35] : [1.8, .3]; };
+  return z >= 9 ? [5.5, .65] : z >= 8 ? [4.5, .6] : z >= 7 ? [3.2, .55] : z >= 6 ? [2.2, .45] : [1.3, .38]; };
 const bgR = () => bgStyle()[0];
+// yellow targets also shrink when zoomed out (with a thin dark edge), so neighbouring targets stay separate dots
+const tgR = () => { const z = map.getZoom(); return z >= 8 ? 5 : z >= 7 ? 4.5 : z >= 6 ? 3.8 : 3.2; };
 map.on("zoomend", () => { const [r, o] = bgStyle();
-  if (bgMarkers.length && bgMarkers[0].getRadius() !== r) bgMarkers.forEach(m => { m.setRadius(r); m.setStyle({ fillOpacity: o }); }); });
+  if (bgMarkers.length && bgMarkers[0].getRadius() !== r) bgMarkers.forEach(m => { m.setRadius(r); m.setStyle({ fillOpacity: o }); });
+  const tr = tgR(); layer.eachLayer(m => { if (m.options.tgt && m.getRadius() !== tr) m.setRadius(tr); }); });
 function drawBg() {
   if (!LOCS) return;
   if (!bgMarkers.length) LOCS.id.forEach((id, i) => {
-    const m = L.circleMarker([LOCS.lat[i], LOCS.lon[i]], { renderer: canvas, radius: bgR(), stroke: false, fillColor: "#7586a3", fillOpacity: bgStyle()[1] });   // size follows the zoom (bgR)
+    const m = L.circleMarker([LOCS.lat[i], LOCS.lon[i]], { renderer: canvas, radius: bgR(), stroke: false, fillColor: "#a9bad6", fillOpacity: bgStyle()[1] });   // size follows the zoom (bgR)
     m.bindTooltip(() => info(i)); m.on("click", e => { L.DomEvent.stopPropagation(e); unflash(e.latlng) || toggleSel(id); }); bgMarkers.push(m); m.addTo(bgLayer);
   });
 }
@@ -550,7 +553,7 @@ function drawMap(fit) {
   if (!LOCS) return;
   const inList = new Set(targets.map(t => t.locality));
   targets.slice().reverse().forEach(t => { const i = idxOf.get(t.locality), on = focus.includes(t.locality);
-    L.circleMarker([t.lat, t.lon], { renderer: canvas, radius: on ? 8 : 5, color: on ? "#ffffff" : "#ffd60a", weight: on ? 2.5 : 1, fillColor: "#ffd60a", fillOpacity: .9 })
+    L.circleMarker([t.lat, t.lon], { renderer: canvas, radius: on ? 8 : tgR(), tgt: !on, color: on ? "#ffffff" : "#081127", weight: on ? 2.5 : .8, fillColor: "#ffd60a", fillOpacity: on ? .9 : .95 })
       .bindTooltip(() => info(i)).on("click", e => { L.DomEvent.stopPropagation(e); toggleSel(t.locality); }).addTo(layer); });
   focus.filter(f => !inList.has(f) && idxOf.has(f)).forEach(f => { const i = idxOf.get(f);
     L.circleMarker([LOCS.lat[i], LOCS.lon[i]], { renderer: canvas, radius: 7, color: "#ffffff", weight: 2.5, fillColor: "#8aa0b6", fillOpacity: .9 })
