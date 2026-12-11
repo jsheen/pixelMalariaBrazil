@@ -331,12 +331,14 @@ const T = {
     tagT: "Public outputs only: no case counts, no mining per locality, positions shifted up to 25 km",
     by: "Powered by <b>Claude</b> · Anthropic", byT: "Answers are written by Claude, a model made by Anthropic",
     newQ: "New question", search: "Search discussions", discussions: "Discussions", hero: "Where should we go this month?", heroW: "Where should we go this week?",
-    chipsW: ["Which localities should we visit first this week?", "If I can only make 5 visits, which ones?",
+    chipsW: ["Which localities should we visit first this week?",
+             "Which municipalities do we need to go to for all of this week's visits?",
              "How complete are last week's counts in each state?", "Which states have the longest reporting delays?"],
     yourQ: "Your question", note: "Answers are written by Claude (Anthropic) from the model outputs only. The decision stays with you.",
     onList: "On the target list", others: "Other localities", shifted: "Positions shifted up to 25 km for privacy",
     askNew: "Ask about a locality, a municipality or the target list…", askMore: "Ask a follow-up…",
-    chips: ["Which localities should we visit first this month?", "If I can only make 5 visits, which ones?",
+    chips: ["Which localities should we visit first this month?",
+            "Which municipalities do we need to go to for all of this month's visits?",
             "How complete are last month's counts in each state?", "Which states have the longest reporting delays?"],
     larger: "Larger map", smaller: "Smaller map", showD: "Show discussions", hideD: "Hide discussions", hidePanel: "Hide panel",
     allStates: "All states", allStatesL: "all states", top: "Top of the list", topHl: "Top of the list · highlighted = in this discussion",
@@ -356,12 +358,14 @@ const T = {
     tagT: "Somente resultados públicos: sem contagens de casos, sem garimpo por localidade, posições deslocadas até 25 km",
     by: "Com tecnologia <b>Claude</b> · Anthropic", byT: "As respostas são escritas pelo Claude, um modelo da Anthropic",
     newQ: "Nova pergunta", search: "Buscar conversas", discussions: "Conversas", hero: "Para onde devemos ir este mês?", heroW: "Para onde devemos ir esta semana?",
-    chipsW: ["Quais localidades devemos visitar primeiro esta semana?", "Se eu só puder fazer 5 visitas, quais?",
+    chipsW: ["Quais localidades devemos visitar primeiro esta semana?",
+             "Quais municípios precisamos visitar para fazer todas as visitas desta semana?",
              "Quão completas estão as notificações da semana passada em cada estado?", "Quais estados têm os maiores atrasos de notificação?"],
     yourQ: "Sua pergunta", note: "As respostas são escritas pelo Claude (Anthropic) apenas com os resultados do modelo. A decisão é sua.",
     onList: "Na lista de alvos", others: "Outras localidades", shifted: "Posições deslocadas até 25 km por privacidade",
     askNew: "Pergunte sobre uma localidade ou um município…", askMore: "Faça outra pergunta…",
-    chips: ["Quais localidades devemos visitar primeiro este mês?", "Se eu só puder fazer 5 visitas, quais?",
+    chips: ["Quais localidades devemos visitar primeiro este mês?",
+            "Quais municípios precisamos visitar para fazer todas as visitas deste mês?",
             "Quão completas estão as notificações do mês passado em cada estado?", "Quais estados têm os maiores atrasos de notificação?"],
     larger: "Ampliar mapa", smaller: "Reduzir mapa", showD: "Mostrar conversas", hideD: "Ocultar conversas", hidePanel: "Ocultar painel",
     allStates: "Todos os estados", allStatesL: "todos os estados", top: "Topo da lista", topHl: "Topo da lista · destacadas = nesta conversa",
@@ -827,7 +831,7 @@ function setStatus(t) {
 // what the inspector sees on the map, sent with each question: clicked localities, highlights and the visible area
 function mapState() {
   const b = map.getBounds();
-  return { pinned: pinned.slice(-50), ringed: (focus || []).slice(0, 50), munis: (munis || []).slice(0, 50),
+  return { pinned: pinned.slice(-50), ringed: focus || [], munis: munis || [],
            view: { south: b.getSouth(), west: b.getWest(), north: b.getNorth(), east: b.getEast(), zoom: map.getZoom() } };
 }
 async function ask(q) {

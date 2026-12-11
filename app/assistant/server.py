@@ -209,7 +209,7 @@ def run_tool(name, args, s=None):
         locs = [x for x in (args.get("localities") or []) if str(x).upper() in store.idx]
         missing += [x for x in (args.get("localities") or []) if str(x).upper() not in store.idx]
         return {"highlighted": {"municipalities": len(codes), "localities": len(locs)}, "not_found": missing}, \
-               {"munis": codes[:20], "locs": [str(x).upper() for x in locs][:20]}
+               {"munis": list(dict.fromkeys(codes)), "locs": list(dict.fromkeys(str(x).upper() for x in locs))}   # no cap
     raise ValueError(f"Unknown tool {name}")
 
 
@@ -330,8 +330,8 @@ def listing():
 
 
 def codes(x):
-    """Locality codes from the page, cleaned (at most 50)."""
-    out = [re.sub(r"[^A-Za-z0-9]", "", str(c))[:12].upper() for c in (x or [])[:50]]
+    """Locality codes from the page, cleaned (at most 2000, a sanity bound on the request, not a highlight cap)."""
+    out = [re.sub(r"[^A-Za-z0-9]", "", str(c))[:12].upper() for c in (x or [])[:2000]]
     return [c for c in out if c]
 
 
@@ -444,7 +444,7 @@ class H(BaseHTTPRequestHandler):
                  "selected": re.sub(r"[^A-Za-z0-9]", "", str(s.get("selected") or ""))[:12],
                  "lang": "pt" if s.get("lang") == "pt" else "en",
                  "pinned": codes(s.get("pinned")), "ringed": codes(s.get("ringed")),
-                 "munis": [stores[fr].mun_name.get(int(c), str(c)) for c in (s.get("munis") or [])[:50]
+                 "munis": [stores[fr].mun_name.get(int(c), str(c)) for c in (s.get("munis") or [])[:2000]
                            if str(c).isdigit()],
                  "view": view(s.get("view"))}
         except Exception as e:
