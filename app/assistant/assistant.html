@@ -238,6 +238,11 @@ aside .lab{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:va
 .list button{display:flex;justify-content:space-between;gap:8px;width:100%;padding:8px 12px;font-size:13px;border:0;border-top:1px solid var(--border);background:transparent;text-align:left}
 .list button:first-child{border-top:0}
 .list button.on{background:var(--accentbg)}
+.list .crow{display:flex;border-top:1px solid var(--border)}
+.list .crow:first-child{border-top:0}
+.list .crow button{border-top:0;flex:1;min-width:0}
+.list .crow button.x{flex:none;width:34px;justify-content:center;color:var(--sub);font-size:16px;padding:0}
+.list .crow button.x:hover{color:var(--text)}
 .list button span:last-child{color:var(--sub);white-space:nowrap}
 .leaflet-container{background:#0b1530;font:inherit}
 .leaflet-tooltip{background:var(--panel2);color:var(--text);border:1px solid var(--border)}
@@ -316,6 +321,8 @@ body.navmin nav .new:hover{background:var(--panel2)}
     <div id="map" class="boot"></div>
     <div class="legend"><span><i style="background:var(--yellow)"></i><b data-i="onList" style="font-weight:inherit">On the target list</b></span><span><i style="background:#a9bad6"></i><b data-i="others" style="font-weight:inherit">Other localities</b></span>
       <span data-i="shifted">Positions shifted up to 25 km for privacy</span><input type="checkbox" id="mineTog" hidden></div>
+    <div class="lab" id="chosenLab" data-i="chosen" hidden>Chosen localities</div>
+    <div class="list" id="clist" hidden></div>
     <div class="lab" id="listLab">Top of the list</div>
     <div class="list" id="tlist"></div>
   </aside>
@@ -343,7 +350,7 @@ const T = {
             "Which municipalities do we need to go to for all of this month's visits?",
             "How complete are last month's counts for the top localities?", "Which states have the longest reporting delays?"],
     larger: "Larger map", smaller: "Smaller map", showD: "Show discussions", hideD: "Hide discussions", hidePanel: "Hide panel",
-    allStates: "All states", allStatesL: "all states", top: "Top of the list", topHl: "Top of the list · highlighted = in this discussion",
+    allStates: "All states", allStatesL: "all states", top: "Top of the list", chosen: "Chosen localities", unchoose: "Remove from chosen", notOnList: "not on the list", topHl: "Top of the list · highlighted = in this discussion",
     mapLab: (n, k, m, sc) => `Map · ${n} localities · top ${k} in yellow · ${m} · ${sc}`,
     rankIn: (r, sc, e) => `#${r} in ${sc} · ${e} expected`, outside: (e, sc) => `${e} expected (outside ${sc})`, noPred: "no prediction this month",
     selected: "Selected", clearSel: "Clear selection", refers: 'Questions now refer to this locality ("here", "this locality").',
@@ -370,7 +377,7 @@ const T = {
             "Quais municípios precisamos visitar para fazer todas as visitas deste mês?",
             "Quão completas estão as notificações do mês passado para as principais localidades?", "Quais estados têm os maiores atrasos de notificação?"],
     larger: "Ampliar mapa", smaller: "Reduzir mapa", showD: "Mostrar conversas", hideD: "Ocultar conversas", hidePanel: "Ocultar painel",
-    allStates: "Todos os estados", allStatesL: "todos os estados", top: "Topo da lista", topHl: "Topo da lista · destacadas = nesta conversa",
+    allStates: "Todos os estados", allStatesL: "todos os estados", top: "Topo da lista", chosen: "Localidades escolhidas", unchoose: "Remover das escolhidas", notOnList: "fora da lista", topHl: "Topo da lista · destacadas = nesta conversa",
     mapLab: (n, k, m, sc) => `Mapa · ${n} localidades · ${k} primeiras em amarelo · ${m} · ${sc}`,
     rankIn: (r, sc, e) => `#${r} em ${sc} · ${e} esperados`, outside: (e, sc) => `${e} esperados (fora de ${sc})`, noPred: "sem previsão este mês",
     selected: "Selecionada", clearSel: "Limpar seleção", refers: 'As perguntas agora se referem a esta localidade ("aqui", "esta localidade").',
@@ -585,7 +592,7 @@ function drawMap(fit) {
   $("tlist").innerHTML = targets.slice(0, 10).map(t => `<button data-l="${esc(t.locality)}" class="${focus.includes(t.locality) || pinned.includes(t.locality) ? "on" : ""}"><span><strong>${t.rank}.</strong> ${esc(t.locality)} · ${esc(t.municipality)}</span><span>${fx(t.expected)} ${T[LANG].exp}</span></button>`).join("");
   $("mapLab").textContent = t("mapLab")(LOCS.id.length.toLocaleString(), targets.length, periodFull(S.month), S.state || t("allStatesL"));
   $("listLab").textContent = focus.length ? t("topHl") : t("top");
-  drawSel();
+  drawChosen(); drawSel();
 }
 // locality panel over the map (as on the targeting page): rank, expected cases and the real-time risk factors
 const whyBox = L.DomUtil.create("div", "whybox", $("map"));
@@ -716,22 +723,34 @@ function unflash(ll) { const mu = munis.length ? muniAt(ll) : null;
   if (mu === null) return false; munis = munis.filter(c => +c !== mu); drawMunis(false); return true; }
 // (clicking empty map no longer clears the selected locality: only clicking the locality again does)
 map.on("click", e => { unflash(e.latlng); });
+// show the locality inside its whole municipality, so the municipality's shade is visible too
+function zoomTo(id) { const i = idxOf.get(id);
+  const code = LOCS.code[i], f = MUNI_GJ && MUNI_GJ.features.filter(x => Math.floor(+x.properties.code_muni / 10) === code);
+  if (f && f.length) map.fitBounds(L.geoJSON({ type: "FeatureCollection", features: f }).getBounds().pad(0.08), { maxZoom: 11, animate: false });
+  else map.setView([LOCS.lat[i], LOCS.lon[i]], 11, { animate: false }); }
 $("tlist").onclick = e => { const b = e.target.closest("button[data-l]"); if (!b) return;
   if (pinned.includes(b.dataset.l)) { unpin(b.dataset.l); return; }
-  const t = targets.find(x => x.locality === b.dataset.l); if (!t) return;
-  // show the locality inside its whole municipality, so the municipality's shade is visible too
-  const code = LOCS.code[idxOf.get(t.locality)], f = MUNI_GJ && MUNI_GJ.features.filter(x => Math.floor(+x.properties.code_muni / 10) === code);
-  if (f && f.length) map.fitBounds(L.geoJSON({ type: "FeatureCollection", features: f }).getBounds().pad(0.08), { maxZoom: 11, animate: false });
-  else map.setView([t.lat, t.lon], 11, { animate: false });
-  select(t.locality); };
+  if (!idxOf.has(b.dataset.l)) return; zoomTo(b.dataset.l); select(b.dataset.l); };
+// "Chosen localities": every locality clicked on the map or in the list, in the order chosen; the current one is highlighted
+function drawChosen() {
+  const ids = pinned.filter(id => idxOf.has(id));
+  $("chosenLab").hidden = $("clist").hidden = !ids.length;
+  $("chosenLab").textContent = t("chosen") + (ids.length > 1 ? ` (${ids.length})` : "");
+  $("clist").innerHTML = ids.map(id => { const i = idxOf.get(id), r = ALL && ALL.rank[i], e = ALL && ALL.exp[i];
+    return `<div class="crow"><button data-l="${esc(id)}" class="${id === S.selected ? "on" : ""}"><span>${r ? `<strong>${r}.</strong> ` : ""}${esc(id)} · ${esc(LOCS.mun[i])}</span><span>${e != null ? `${fx(e)} ${T[LANG].exp}` : ""}${r ? "" : ` · ${t("notOnList")}`}</span></button>` +
+      `<button class="x" data-x="${esc(id)}" aria-label="${t("unchoose")}: ${esc(id)}" title="${t("unchoose")}">×</button></div>`; }).join("");
+}
+$("clist").onclick = e => { const x = e.target.closest("button[data-x]"); if (x) { unpin(x.dataset.x); return; }
+  const b = e.target.closest("button[data-l]"); if (!b || !idxOf.has(b.dataset.l)) return;
+  zoomTo(b.dataset.l); S.selected = b.dataset.l; panelOpen = true; drawMap(false); requestAnimationFrame(() => clearOfPanel(b.dataset.l)); };
 // hovering a row in the list rings its dot on the map
 let hoverMark = null;
-$("tlist").addEventListener("mouseover", e => { const b = e.target.closest("button[data-l]"); const id = b && b.dataset.l;
+["tlist", "clist"].forEach(L_ => $(L_).addEventListener("mouseover", e => { const b = e.target.closest("button[data-l]"); const id = b && b.dataset.l;
   if (hoverMark) { hoverMark.remove(); hoverMark = null; }
   if (!id || !idxOf.has(id) || id === S.selected) return; const i = idxOf.get(id);
   hoverMark = L.marker([LOCS.lat[i], LOCS.lon[i]], { interactive: false, keyboard: false, zIndexOffset: 900,
-    icon: L.divIcon({ className: "selmark hov", iconSize: [0, 0], html: `<span class="ring"></span><span class="code">${esc(id)}</span>` }) }).addTo(map); });
-$("tlist").addEventListener("mouseleave", () => { if (hoverMark) { hoverMark.remove(); hoverMark = null; } });
+    icon: L.divIcon({ className: "selmark hov", iconSize: [0, 0], html: `<span class="ring"></span><span class="code">${esc(id)}</span>` }) }).addTo(map); }));
+["tlist", "clist"].forEach(L_ => $(L_).addEventListener("mouseleave", () => { if (hoverMark) { hoverMark.remove(); hoverMark = null; } }));
 async function loadTargets(fit) {
   const mapEl = $("map"); if (targets.length) mapEl.classList.add("dim");
   const q = new URLSearchParams({ freq: S.freq, month: S.month, state: S.state, budget: S.budget, model: S.model });
