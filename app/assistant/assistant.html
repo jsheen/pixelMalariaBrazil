@@ -279,6 +279,22 @@ body.navmin nav .new:hover{background:var(--panel2)}
 .maphead button svg{flex:none}
 .list{max-height:200px;overflow-y:auto;flex:none}
 @media (max-width:900px){.wrap{height:auto}nav,aside,body.big aside{max-width:none;flex-basis:100%}#map{min-height:360px}}
+/* Flatter look: small corners instead of pills and bubbles, no glows, no entrance animations.
+   Map markers and legend dots stay round. Delete this block to go back. */
+header .set,.freqsw,.whybox,.whybox .whead,.whybox.open .whead,.tbl,#map,.list,.sel,.by{border-radius:6px}
+.bar{border-radius:6px}
+.bar button,.chips button,.langsw,.langsw button,.freqsw button,nav .new,nav input,nav .item,
+.whybox .acts button,.whybox .desel,.whybox .x,.sel .acts button,.maphead button,.navtog,
+.m .src.links a,nav .row .del{border-radius:4px}
+.whybox.open .whead{border-radius:6px 6px 0 0}
+.bar:focus-within{box-shadow:none}
+.brand .dot{box-shadow:none}
+.freqsw button[aria-pressed="true"]{box-shadow:none}
+.by{background:#1c1410}
+.m .b{border-radius:4px}
+.m.user{align-items:flex-start}
+.m.user .b{background:transparent;border-left:3px solid var(--border);border-radius:0;padding:4px 0 4px 12px}
+.m.new,.m.bot.reveal .b>*,body{animation:none}
 </style>
 </head>
 <body>
