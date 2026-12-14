@@ -7,11 +7,13 @@
 #       label = >= 1 case, score = predicted expected count.
 #   (c) the same over new-outbreak locality-weeks only (zero cases
 #       in the preceding 4 weeks).
-# Panel (c) also shows a simple baseline (gray dashed): a logistic regression
-# on two inputs, fit to the new-outbreak locality-weeks of 2023 and scored on
-# 2024's: log(1 + own cases in the previous 52 weeks) and nb10_log_lag1
+# Panels (b)-(e) also show simple baselines in gray. "Logistic baseline"
+# (dashed): a logistic regression on two inputs, fit to 2023's locality-weeks
+# of the panel's set (all, or new-outbreak only) and scored on 2024's: log(1 + own cases in the previous 52 weeks) and nb10_log_lag1
 # (log(1 + cases within 10 km in the previous 4 weeks)). Final counts, as in
-# the models' hold-out predictions.
+# the models' hold-out predictions. "Last week's cases" (dash-dot, panels b
+# and d only; it is 0 for every new-outbreak row): rank by the locality's
+# cases in week t-1.
 # Average precision (AP) is in each legend; the gray dotted line is
 # the positive rate (what a random ranking scores). Both models are
 # scored on the localities they share, as in weekly_auc.py.
@@ -60,6 +62,11 @@ def new_outbreak_mask(cases):
 RECALLS = (0.5, 0.8, 0.9, 1.0)
 
 
+def tp_at(y, s, n):
+    """Positives among the n top-scored (n always ends on a whole tie block, as n_at_recall returns it)."""
+    return int(y[s >= np.sort(s)[::-1][n - 1]].sum())
+
+
 def n_at_recall(y, s, rec):
     """Locality-weeks flagged when recall first reaches rec (ties at the cutoff score flagged together)."""
     o = np.argsort(-s, kind="stable")
@@ -73,8 +80,11 @@ def full_recall_n(y, s):
     return int((s >= s[y == 1].min()).sum())
 
 
+BASE_STYLE = {"logistic baseline": "--", "last week's cases": "-."}
+
+
 def baseline(common):
-    """Baseline scores for 2024 (DataFrame unique_id x week), and the 2023 fit's coefficients."""
+    """Baseline scores for 2024: {set: {name: DataFrame unique_id x week}}, set "all" or "new"."""
     from sklearn.linear_model import LogisticRegression
     m = pd.read_csv(f"{SEC}/merged.csv.gz", usecols=["unique_id", "year", "week", "cases"], dtype={"unique_id": str})
     m = m[m.year.between(2022, 2024) & m.unique_id.isin(common)]
@@ -94,12 +104,18 @@ def baseline(common):
     N = N.reindex(columns=C.columns).to_numpy()
     yrs = np.array([y for y, _ in C.columns])
     X = np.stack([np.log1p(own52), np.nan_to_num(N)], -1)
-    tr = quiet & (yrs == 2023)[None, :] & ~np.isnan(N)
-    lr = LogisticRegression().fit(X[tr], (c[tr] > 0).astype(int))
     te = yrs == 2024
-    score = lr.decision_function(X[:, te].reshape(-1, 2)).reshape(len(common), te.sum())
     weeks = [w for y, w in C.columns if y == 2024]
-    return pd.DataFrame(score, index=common, columns=weeks), lr.coef_[0]
+    frame = lambda a: pd.DataFrame(a, index=common, columns=weeks)  # noqa: E731
+    out = {}
+    for which, rows in (("all", np.ones_like(quiet)), ("new", quiet)):
+        tr = rows & (yrs == 2023)[None, :] & ~np.isnan(N)
+        lr = LogisticRegression().fit(X[tr], (c[tr] > 0).astype(int))
+        print(f"logistic baseline ({which}) coefficients (own52, nb10): {lr.coef_[0]}")
+        out[which] = {"logistic baseline": frame(lr.decision_function(X[:, te].reshape(-1, 2)).reshape(len(common), te.sum()))}
+    lag1 = np.concatenate([np.zeros((len(c), 1)), c[:, :-1]], 1)
+    out["all"]["last week's cases"] = frame(lag1[:, te])
+    return out
 
 
 def draw_table(ax, notes):
@@ -121,7 +137,7 @@ def draw_table(ax, notes):
         ax.text(xs[-1], y, nt["sub"], fontsize=7.5, color=TEXT2, ha="right", va="top", **t)
         y -= 1.15 * h
         for m, col, ns, fps in nt["rows"]:
-            ax.plot([0.005, 0.035], [y - 0.017, y - 0.017], "--" if m == "baseline" else "-", color=col, lw=2.5, **t)
+            ax.plot([0.005, 0.035], [y - 0.017, y - 0.017], BASE_STYLE.get(m, "-"), color=col, lw=2.5, **t)
             ax.text(0.05, y, m, fontsize=8.5, color=TEXT, va="top", **t)
             for x, a, b in zip(xs, ns, fps):
                 ax.text(x, y, a, fontsize=8.5, color=TEXT, ha="right", va="top", **t)
@@ -166,6 +182,7 @@ def main():
     ax.legend(fontsize=7.5, frameon=False, loc="lower left", ncol=2, columnspacing=1)
     style(ax, "(a) AUC by week\nsolid: all localities; dashed: new outbreaks")
 
+    bases = baseline(common)
     rows = []
     for ax, which in ((axes[1], "all"), (axes[2], "new")):
         ends = []
@@ -180,21 +197,19 @@ def main():
             rows.append({"model": m, "set": which, "locality_weeks": int(keep.sum()),
                          "positives": int(y.sum()), "positive_rate": y.mean(), "average_precision": ap,
                          **{f"flagged_at_recall_{q:g}": n_at_recall(y, s, q) for q in RECALLS},
-                         **{f"fpr_at_recall_{q:g}": (n_at_recall(y, s, q) - np.ceil(q * y.sum() - 1e-9)) / (len(y) - y.sum())
+                         **{f"fpr_at_recall_{q:g}": (n_at_recall(y, s, q) - tp_at(y, s, n_at_recall(y, s, q))) / (len(y) - y.sum())
                             for q in RECALLS}})
-        if which == "new":
-            b, coef = baseline(common)
+        for bname, b in bases[which].items():
             sb = b.reindex(columns=d["cases"].columns).to_numpy()[keep]
             p, r, _ = precision_recall_curve(y, sb)
             ap = average_precision_score(y, sb)
-            ax.plot(r, p, "--", color=TEXT2, lw=1.5, label=f"baseline: own 52 wk + nbrs 4 wk  AP {ap:.3f}")
-            ends.append(("baseline", TEXT2, y, sb))
-            rows.append({"model": "baseline (logistic, own 52wk + nb10 4wk)", "set": which, "locality_weeks": int(keep.sum()),
+            ax.plot(r, p, BASE_STYLE[bname], color=TEXT2, lw=1.5, label=f"{bname}  AP {ap:.3f}")
+            ends.append((bname, TEXT2, y, sb))
+            rows.append({"model": bname, "set": which, "locality_weeks": int(keep.sum()),
                          "positives": int(y.sum()), "positive_rate": y.mean(), "average_precision": ap,
                          **{f"flagged_at_recall_{q:g}": n_at_recall(y, sb, q) for q in RECALLS},
-                         **{f"fpr_at_recall_{q:g}": (n_at_recall(y, sb, q) - np.ceil(q * y.sum() - 1e-9)) / (len(y) - y.sum())
+                         **{f"fpr_at_recall_{q:g}": (n_at_recall(y, sb, q) - tp_at(y, sb, n_at_recall(y, sb, q))) / (len(y) - y.sum())
                             for q in RECALLS}})
-            print(f"baseline coefficients (own52, nb10): {coef}")
         P = int(y.sum())
         tot = int(keep.sum())
         neg = tot - P
@@ -203,16 +218,16 @@ def main():
         rax = roc_axes[which]
         for m, col, yy, ss in ends:
             fpr, tpr, _ = roc_curve(yy, ss)
-            rax.plot(fpr, tpr, "--" if m == "baseline" else "-", color=col, lw=1.5 if m == "baseline" else 2,
+            rax.plot(fpr, tpr, BASE_STYLE.get(m, "-"), color=col, lw=1.5 if m in BASE_STYLE else 2,
                      label=f"{m}  AUC {roc_auc_score(yy, ss):.3f}")
             ns = [n_at_recall(yy, ss, q) for q in RECALLS]
             fps = []
             for q, n_ in zip(RECALLS, ns):
-                hit = np.ceil(q * P - 1e-9)
+                hit = tp_at(yy, ss, n_)                  # can pass q * P when a tie block is flagged whole
                 fps.append((n_ - hit) / neg)
                 kw = dict(ms=5, mfc=col if q == 1 else "white", mec=col, mew=1.5, clip_on=False, zorder=5)
-                ax.plot(q, hit / n_, "o", **kw)
-                rax.plot(fps[-1], q, "o", **kw)
+                ax.plot(hit / P, hit / n_, "o", **kw)
+                rax.plot(fps[-1], hit / P, "o", **kw)
             note["rows"].append((m, col, [f"{n_ / 1000:,.1f}k ({100 * n_ / tot:.0f}%)" for n_ in ns],
                                  [f"FPR {100 * v:.1f}%" for v in fps]))
         notes.append(note)
