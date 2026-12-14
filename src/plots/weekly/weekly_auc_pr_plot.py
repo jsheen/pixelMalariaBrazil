@@ -54,6 +54,11 @@ def new_outbreak_mask(cases):
     return m
 
 
+def full_recall_n(y, s):
+    """Locality-weeks flagged when recall first reaches 1: all with score >= the lowest-scored positive (ties flagged together)."""
+    return int((s >= s[y == 1].min()).sum())
+
+
 def baseline(common):
     """Baseline scores for 2024 (DataFrame unique_id x week), and the 2023 fit's coefficients."""
     from sklearn.linear_model import LogisticRegression
@@ -115,6 +120,7 @@ def main():
 
     rows = []
     for ax, which in ((axes[1], "all"), (axes[2], "new")):
+        ends = []
         for m, d in data.items():
             e, c = d["expected"].to_numpy(), d["cases"].to_numpy()
             keep = new_outbreak_mask(d["cases"]) if which == "new" else ~np.isnan(c)
@@ -122,17 +128,29 @@ def main():
             p, r, _ = precision_recall_curve(y, s)
             ap = average_precision_score(y, s)
             ax.plot(r, p, color=COLOR[m], lw=2, label=f"{m}  AP {ap:.3f}")
+            n_full = full_recall_n(y, s)
+            ends.append((m, COLOR[m], n_full))
             rows.append({"model": m, "set": which, "locality_weeks": int(keep.sum()),
-                         "positives": int(y.sum()), "positive_rate": y.mean(), "average_precision": ap})
+                         "positives": int(y.sum()), "positive_rate": y.mean(), "average_precision": ap,
+                         "flagged_at_recall_1": n_full, "precision_at_recall_1": y.sum() / n_full})
         if which == "new":
             b, coef = baseline(common)
             sb = b.reindex(columns=d["cases"].columns).to_numpy()[keep]
             p, r, _ = precision_recall_curve(y, sb)
             ap = average_precision_score(y, sb)
             ax.plot(r, p, "--", color=TEXT2, lw=1.5, label=f"baseline: own 52 wk + nbrs 4 wk  AP {ap:.3f}")
+            n_full = full_recall_n(y, sb)
+            ends.append(("baseline", TEXT2, n_full))
             rows.append({"model": "baseline (logistic, own 52wk + nb10 4wk)", "set": which, "locality_weeks": int(keep.sum()),
-                         "positives": int(y.sum()), "positive_rate": y.mean(), "average_precision": ap})
+                         "positives": int(y.sum()), "positive_rate": y.mean(), "average_precision": ap,
+                         "flagged_at_recall_1": n_full, "precision_at_recall_1": y.sum() / n_full})
             print(f"baseline coefficients (own52, nb10): {coef}")
+        P = int(y.sum())
+        note = [f"recall reaches 1 at N flagged; precision there = {P:,} / N"]
+        for m, col, n_full in ends:
+            ax.plot(1, P / n_full, "o", ms=5, color=col, mec="white", mew=1, clip_on=False, zorder=5)
+            note.append(f"{m}: N = {n_full:,}, precision {P / n_full:.4f}")
+        ax.text(*((0.02, 0.1, "\n".join(note)) if which == "all" else (0.98, 0.42, "\n".join(note))), ha="left" if which == "all" else "right", va="bottom", fontsize=7, color=TEXT2, linespacing=1.4)
         ax.axhline(y.mean(), color=TEXT2, ls=":", lw=1)
         ax.text(0.01, y.mean() + 0.01, f"random ranking {y.mean():.3f}", ha="left", va="bottom", fontsize=7.5, color=TEXT2)
         ax.set_xlim(0, 1)
