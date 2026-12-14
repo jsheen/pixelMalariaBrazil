@@ -212,7 +212,7 @@ def main():
               + f"\n{n:,} locality-weeks, {k:,} with cases")
 
     note_ax.text(0, 1, "\n\n".join(notes), transform=note_ax.transAxes, ha="left", va="top",
-                 fontsize=7, color=TEXT2, linespacing=1.4, family="monospace")
+                 fontsize=8.5, color=TEXT, linespacing=1.35, family="monospace")
     fig.suptitle(f"Weekly models with neighbours: locality-week accuracy, 2024 hold-out ({len(common):,} shared localities)",
                  x=0.01, ha="left", fontsize=11, color=TEXT)
     fig.tight_layout()
