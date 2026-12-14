@@ -54,6 +54,17 @@ def new_outbreak_mask(cases):
     return m
 
 
+RECALLS = (0.5, 0.8, 0.9, 1.0)
+
+
+def n_at_recall(y, s, rec):
+    """Locality-weeks flagged when recall first reaches rec (ties at the cutoff score flagged together)."""
+    o = np.argsort(-s, kind="stable")
+    tp = np.cumsum(y[o])
+    i = np.searchsorted(tp, np.ceil(rec * y.sum() - 1e-9))
+    return int((s >= s[o][i]).sum())
+
+
 def full_recall_n(y, s):
     """Locality-weeks flagged when recall first reaches 1: all with score >= the lowest-scored positive (ties flagged together)."""
     return int((s >= s[y == 1].min()).sum())
@@ -104,7 +115,7 @@ def main():
     common = sorted(set.intersection(*[set(d.index) for d in data.values()]))
     data = {m: d.loc[common] for m, d in data.items()}
 
-    fig, axes = plt.subplots(1, 3, figsize=(15, 4.6))
+    fig, axes = plt.subplots(1, 3, figsize=(15, 6))
     a = pd.read_csv(f"{RES}/weekly/auc_2024.csv")
     ax = axes[0]
     for m in MODELS:
@@ -128,29 +139,33 @@ def main():
             p, r, _ = precision_recall_curve(y, s)
             ap = average_precision_score(y, s)
             ax.plot(r, p, color=COLOR[m], lw=2, label=f"{m}  AP {ap:.3f}")
-            n_full = full_recall_n(y, s)
-            ends.append((m, COLOR[m], n_full))
+            ends.append((m, COLOR[m], y, s))
             rows.append({"model": m, "set": which, "locality_weeks": int(keep.sum()),
                          "positives": int(y.sum()), "positive_rate": y.mean(), "average_precision": ap,
-                         "flagged_at_recall_1": n_full, "precision_at_recall_1": y.sum() / n_full})
+                         **{f"flagged_at_recall_{q:g}": n_at_recall(y, s, q) for q in RECALLS}})
         if which == "new":
             b, coef = baseline(common)
             sb = b.reindex(columns=d["cases"].columns).to_numpy()[keep]
             p, r, _ = precision_recall_curve(y, sb)
             ap = average_precision_score(y, sb)
             ax.plot(r, p, "--", color=TEXT2, lw=1.5, label=f"baseline: own 52 wk + nbrs 4 wk  AP {ap:.3f}")
-            n_full = full_recall_n(y, sb)
-            ends.append(("baseline", TEXT2, n_full))
+            ends.append(("baseline", TEXT2, y, sb))
             rows.append({"model": "baseline (logistic, own 52wk + nb10 4wk)", "set": which, "locality_weeks": int(keep.sum()),
                          "positives": int(y.sum()), "positive_rate": y.mean(), "average_precision": ap,
-                         "flagged_at_recall_1": n_full, "precision_at_recall_1": y.sum() / n_full})
+                         **{f"flagged_at_recall_{q:g}": n_at_recall(y, sb, q) for q in RECALLS}})
             print(f"baseline coefficients (own52, nb10): {coef}")
         P = int(y.sum())
-        note = [f"recall reaches 1 at N flagged; precision there = {P:,} / N"]
-        for m, col, n_full in ends:
-            ax.plot(1, P / n_full, "o", ms=5, color=col, mec="white", mew=1, clip_on=False, zorder=5)
-            note.append(f"{m}: N = {n_full:,}, precision {P / n_full:.4f}")
-        ax.text(*((0.02, 0.1, "\n".join(note)) if which == "all" else (0.98, 0.42, "\n".join(note))), ha="left" if which == "all" else "right", va="bottom", fontsize=7, color=TEXT2, linespacing=1.4)
+        tot = int(keep.sum())
+        note = [f"N flagged to reach recall 50% / 80% / 90% / 100% (share of the {tot:,} locality-weeks);",
+                f"precision at each = recall x {P:,} / N; open dots mark 50/80/90%, filled dot 100%"]
+        for m, col, yy, ss in ends:
+            ns = [n_at_recall(yy, ss, q) for q in RECALLS]
+            for q, n_ in zip(RECALLS, ns):
+                hit = np.ceil(q * P - 1e-9)
+                ax.plot(q, hit / n_, "o", ms=5, mfc=col if q == 1 else "white", mec=col, mew=1.5, clip_on=False, zorder=5)
+            note.append(f"{m}: " + " / ".join(f"{n_ / 1000:,.1f}k ({100 * n_ / tot:.0f}%)" for n_ in ns))
+        ax.text(0, -0.17, "\n".join(note), transform=ax.transAxes, ha="left", va="top",
+                fontsize=7, color=TEXT2, linespacing=1.45)
         ax.axhline(y.mean(), color=TEXT2, ls=":", lw=1)
         ax.text(0.01, y.mean() + 0.01, f"random ranking {y.mean():.3f}", ha="left", va="bottom", fontsize=7.5, color=TEXT2)
         ax.set_xlim(0, 1)
