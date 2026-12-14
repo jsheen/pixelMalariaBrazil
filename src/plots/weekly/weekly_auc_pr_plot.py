@@ -102,6 +102,37 @@ def baseline(common):
     return pd.DataFrame(score, index=common, columns=weeks), lr.coef_[0]
 
 
+def draw_table(ax, notes):
+    """Flags needed per recall level, as a small table: N flagged (share of all locality-weeks) over the FPR."""
+    t = dict(transform=ax.transAxes, clip_on=False)
+    xs = [0.47, 0.64, 0.81, 0.98]                     # right edges of the four value columns
+    y, h = 1.0, 0.052
+    ax.text(0, y, "Flags needed to reach each recall level", fontsize=10, color=TEXT, weight="bold", va="top", **t)
+    y -= h
+    ax.text(0, y, "N flagged (share of all locality-weeks), with the false positive rate below", fontsize=8, color=TEXT2, va="top", **t)
+    y -= 1.4 * h
+    for x, q in zip(xs, RECALLS):
+        ax.text(x, y, f"recall {100 * q:.0f}%", fontsize=8.5, color=TEXT, weight="bold", ha="right", va="top", **t)
+    y -= 0.75 * h
+    ax.plot([0, xs[-1]], [y, y], color=GRID, lw=1, **t)
+    for nt in notes:
+        y -= 0.45 * h
+        ax.text(0, y, nt["title"], fontsize=9, color=TEXT, weight="bold", va="top", **t)
+        ax.text(xs[-1], y, nt["sub"], fontsize=7.5, color=TEXT2, ha="right", va="top", **t)
+        y -= 1.15 * h
+        for m, col, ns, fps in nt["rows"]:
+            ax.plot([0.005, 0.035], [y - 0.017, y - 0.017], "--" if m == "baseline" else "-", color=col, lw=2.5, **t)
+            ax.text(0.05, y, m, fontsize=8.5, color=TEXT, va="top", **t)
+            for x, a, b in zip(xs, ns, fps):
+                ax.text(x, y, a, fontsize=8.5, color=TEXT, ha="right", va="top", **t)
+                ax.text(x, y - 0.85 * h, b, fontsize=7.5, color=TEXT2, ha="right", va="top", **t)
+            y -= 1.85 * h
+        y -= 0.1 * h
+        ax.plot([0, xs[-1]], [y, y], color=GRID, lw=1, **t)
+    y -= 0.5 * h
+    ax.text(0, y, "precision = recall x P / N;  FPR = case-free flagged / all case-free", fontsize=7.5, color=TEXT2, va="top", **t)
+
+
 def style(ax, title):
     ax.set_title(title, loc="left", fontsize=9.5, color=TEXT)
     for s in ("top", "right"):
@@ -167,12 +198,8 @@ def main():
         P = int(y.sum())
         tot = int(keep.sum())
         neg = tot - P
-        note = [("(b, d) all locality-weeks" if which == "all" else "(c, e) new outbreaks")
-                + f": {tot:,} locality-weeks,\n  {P:,} with cases (P), {neg:,} case-free",
-                "at recall 50% / 80% / 90% / 100%:",
-                "  N flagged (share of all locality-weeks)",
-                "  precision = recall x P / N",
-                "  FPR = case-free flagged / all case-free"]
+        note = {"title": ("All locality-weeks (b, d)" if which == "all" else f"New outbreaks, {LOOKBACK} wk quiet (c, e)"),
+                "sub": f"{P:,} with cases (P), {neg:,} case-free", "rows": []}
         rax = roc_axes[which]
         for m, col, yy, ss in ends:
             fpr, tpr, _ = roc_curve(yy, ss)
@@ -186,10 +213,9 @@ def main():
                 kw = dict(ms=5, mfc=col if q == 1 else "white", mec=col, mew=1.5, clip_on=False, zorder=5)
                 ax.plot(q, hit / n_, "o", **kw)
                 rax.plot(fps[-1], q, "o", **kw)
-            note.append(f"  {m}:")
-            note.append("    N    " + " / ".join(f"{n_ / 1000:,.1f}k ({100 * n_ / tot:.0f}%)" for n_ in ns))
-            note.append("    FPR  " + " / ".join(f"{100 * v:.1f}%" for v in fps))
-        notes.append("\n".join(note))
+            note["rows"].append((m, col, [f"{n_ / 1000:,.1f}k ({100 * n_ / tot:.0f}%)" for n_ in ns],
+                                 [f"FPR {100 * v:.1f}%" for v in fps]))
+        notes.append(note)
         rax.plot([0, 1], [0, 1], "--", color=TEXT2, lw=1)
         rax.text(0.6, 0.55, "random ranking", ha="right", va="bottom", fontsize=7.5, color=TEXT2)
         rax.set_xlim(0, 1)
@@ -211,8 +237,7 @@ def main():
                    f"(c) precision-recall, new outbreaks ({LOOKBACK} wk quiet)")
               + f"\n{n:,} locality-weeks, {k:,} with cases")
 
-    note_ax.text(0, 1, "\n\n".join(notes), transform=note_ax.transAxes, ha="left", va="top",
-                 fontsize=8.5, color=TEXT, linespacing=1.35, family="monospace")
+    draw_table(note_ax, notes)
     fig.suptitle(f"Weekly models with neighbours: locality-week accuracy, 2024 hold-out ({len(common):,} shared localities)",
                  x=0.01, ha="left", fontsize=11, color=TEXT)
     fig.tight_layout()
