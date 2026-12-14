@@ -10,7 +10,7 @@
 # Average precision (AP) is in each legend; the gray dotted line is
 # the positive rate (what a random ranking scores). Both models are
 # scored on the localities they share, as in weekly_auc.py.
-# Writes results/weekly/auc_pr_2024.png and auc_pr_2024_summary.csv.
+# Writes results/weekly/auc_pr_2024.pdf and auc_pr_2024_summary.csv.
 #   python src/plots/weekly/weekly_auc_pr_plot.py   (run weekly_auc.py first)
 # =================================================================
 import os
@@ -29,7 +29,7 @@ MODELS = {
 }
 COLOR = {"INLA zinb2+nb": "#257de0", "transformer+nb": "#f47230"}   # categorical slots 1, 2
 LOOKBACK = 4
-OUT = f"{RES}/weekly/auc_pr_2024.png"
+OUT = f"{RES}/weekly/auc_pr_2024.pdf"
 TEXT, TEXT2, GRID = "#191919", "#666666", "#e5e5e5"
 
 
@@ -104,8 +104,8 @@ def main():
     fig.suptitle(f"Weekly models with neighbours: locality-week accuracy, 2024 hold-out ({len(common):,} shared localities)",
                  x=0.01, ha="left", fontsize=11, color=TEXT)
     fig.tight_layout()
-    fig.savefig(OUT, dpi=160)
-    pd.DataFrame(rows).to_csv(OUT.replace(".png", "_summary.csv"), index=False, float_format="%.6g")
+    fig.savefig(OUT)
+    pd.DataFrame(rows).to_csv(OUT.replace(".pdf", "_summary.csv"), index=False, float_format="%.6g")
     print(pd.DataFrame(rows).to_string(index=False))
     print(f"Wrote {OUT}")
 
