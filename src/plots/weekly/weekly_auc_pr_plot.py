@@ -15,6 +15,9 @@
 # Average precision (AP) is in each legend; the gray dotted line is
 # the positive rate (what a random ranking scores). Both models are
 # scored on the localities they share, as in weekly_auc.py.
+# Second row: (d), (e) ROC curves (recall against false positive rate) for
+# the sets of (b), (c), with the dashed random diagonal; the lower-left
+# block lists N flagged and the false positive rate at 50/80/90/100% recall.
 # Writes results/weekly/auc_pr_2024.pdf and auc_pr_2024_summary.csv.
 #   python src/plots/weekly/weekly_auc_pr_plot.py   (run weekly_auc.py first)
 # =================================================================
@@ -25,7 +28,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
-from sklearn.metrics import average_precision_score, precision_recall_curve  # noqa: E402
+from sklearn.metrics import average_precision_score, precision_recall_curve, roc_auc_score, roc_curve  # noqa: E402
 
 RES = os.environ.get("RES_ROOT", "results")
 MODELS = {
@@ -115,7 +118,10 @@ def main():
     common = sorted(set.intersection(*[set(d.index) for d in data.values()]))
     data = {m: d.loc[common] for m, d in data.items()}
 
-    fig, axes = plt.subplots(1, 3, figsize=(15, 6))
+    fig, AX = plt.subplots(2, 3, figsize=(20, 8.5))
+    axes, roc_axes, note_ax = AX[0], {"all": AX[1, 1], "new": AX[1, 2]}, AX[1, 0]
+    note_ax.axis("off")
+    notes = []
     a = pd.read_csv(f"{RES}/weekly/auc_2024.csv")
     ax = axes[0]
     for m in MODELS:
@@ -142,7 +148,9 @@ def main():
             ends.append((m, COLOR[m], y, s))
             rows.append({"model": m, "set": which, "locality_weeks": int(keep.sum()),
                          "positives": int(y.sum()), "positive_rate": y.mean(), "average_precision": ap,
-                         **{f"flagged_at_recall_{q:g}": n_at_recall(y, s, q) for q in RECALLS}})
+                         **{f"flagged_at_recall_{q:g}": n_at_recall(y, s, q) for q in RECALLS},
+                         **{f"fpr_at_recall_{q:g}": (n_at_recall(y, s, q) - np.ceil(q * y.sum() - 1e-9)) / (len(y) - y.sum())
+                            for q in RECALLS}})
         if which == "new":
             b, coef = baseline(common)
             sb = b.reindex(columns=d["cases"].columns).to_numpy()[keep]
@@ -152,20 +160,45 @@ def main():
             ends.append(("baseline", TEXT2, y, sb))
             rows.append({"model": "baseline (logistic, own 52wk + nb10 4wk)", "set": which, "locality_weeks": int(keep.sum()),
                          "positives": int(y.sum()), "positive_rate": y.mean(), "average_precision": ap,
-                         **{f"flagged_at_recall_{q:g}": n_at_recall(y, sb, q) for q in RECALLS}})
+                         **{f"flagged_at_recall_{q:g}": n_at_recall(y, sb, q) for q in RECALLS},
+                         **{f"fpr_at_recall_{q:g}": (n_at_recall(y, sb, q) - np.ceil(q * y.sum() - 1e-9)) / (len(y) - y.sum())
+                            for q in RECALLS}})
             print(f"baseline coefficients (own52, nb10): {coef}")
         P = int(y.sum())
         tot = int(keep.sum())
-        note = [f"N flagged to reach recall 50% / 80% / 90% / 100% (share of the {tot:,} locality-weeks);",
-                f"precision at each = recall x {P:,} / N; open dots mark 50/80/90%, filled dot 100%"]
+        neg = tot - P
+        note = [("(b, d) all locality-weeks" if which == "all" else "(c, e) new outbreaks")
+                + f": {tot:,} locality-weeks,\n  {P:,} with cases (P), {neg:,} case-free",
+                "at recall 50% / 80% / 90% / 100%:",
+                "  N flagged (share of all locality-weeks)",
+                "  precision = recall x P / N",
+                "  FPR = case-free flagged / all case-free"]
+        rax = roc_axes[which]
         for m, col, yy, ss in ends:
+            fpr, tpr, _ = roc_curve(yy, ss)
+            rax.plot(fpr, tpr, "--" if m == "baseline" else "-", color=col, lw=1.5 if m == "baseline" else 2,
+                     label=f"{m}  AUC {roc_auc_score(yy, ss):.3f}")
             ns = [n_at_recall(yy, ss, q) for q in RECALLS]
+            fps = []
             for q, n_ in zip(RECALLS, ns):
                 hit = np.ceil(q * P - 1e-9)
-                ax.plot(q, hit / n_, "o", ms=5, mfc=col if q == 1 else "white", mec=col, mew=1.5, clip_on=False, zorder=5)
-            note.append(f"{m}: " + " / ".join(f"{n_ / 1000:,.1f}k ({100 * n_ / tot:.0f}%)" for n_ in ns))
-        ax.text(0, -0.17, "\n".join(note), transform=ax.transAxes, ha="left", va="top",
-                fontsize=7, color=TEXT2, linespacing=1.45)
+                fps.append((n_ - hit) / neg)
+                kw = dict(ms=5, mfc=col if q == 1 else "white", mec=col, mew=1.5, clip_on=False, zorder=5)
+                ax.plot(q, hit / n_, "o", **kw)
+                rax.plot(fps[-1], q, "o", **kw)
+            note.append(f"  {m}:")
+            note.append("    N    " + " / ".join(f"{n_ / 1000:,.1f}k ({100 * n_ / tot:.0f}%)" for n_ in ns))
+            note.append("    FPR  " + " / ".join(f"{100 * v:.1f}%" for v in fps))
+        notes.append("\n".join(note))
+        rax.plot([0, 1], [0, 1], "--", color=TEXT2, lw=1)
+        rax.text(0.6, 0.55, "random ranking", ha="right", va="bottom", fontsize=7.5, color=TEXT2)
+        rax.set_xlim(0, 1)
+        rax.set_ylim(0, 1)
+        rax.set_xlabel("false positive rate (case-free locality-weeks flagged)", color=TEXT2, fontsize=9)
+        rax.set_ylabel("recall (true positive rate)", color=TEXT2, fontsize=9)
+        rax.legend(fontsize=7.5, frameon=False, loc="lower right")
+        style(rax, ("(d) ROC, all locality-weeks" if which == "all" else f"(e) ROC, new outbreaks ({LOOKBACK} wk quiet)")
+              + "\ndots: recall 50 / 80 / 90 / 100%")
         ax.axhline(y.mean(), color=TEXT2, ls=":", lw=1)
         ax.text(0.01, y.mean() + 0.01, f"random ranking {y.mean():.3f}", ha="left", va="bottom", fontsize=7.5, color=TEXT2)
         ax.set_xlim(0, 1)
@@ -178,6 +211,8 @@ def main():
                    f"(c) precision-recall, new outbreaks ({LOOKBACK} wk quiet)")
               + f"\n{n:,} locality-weeks, {k:,} with cases")
 
+    note_ax.text(0, 1, "\n\n".join(notes), transform=note_ax.transAxes, ha="left", va="top",
+                 fontsize=7, color=TEXT2, linespacing=1.4, family="monospace")
     fig.suptitle(f"Weekly models with neighbours: locality-week accuracy, 2024 hold-out ({len(common):,} shared localities)",
                  x=0.01, ha="left", fontsize=11, color=TEXT)
     fig.tight_layout()
