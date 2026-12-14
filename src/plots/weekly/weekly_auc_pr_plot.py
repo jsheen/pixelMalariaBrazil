@@ -7,6 +7,11 @@
 #       label = >= 1 case, score = predicted expected count.
 #   (c) the same over new-outbreak locality-weeks only (zero cases
 #       in the preceding 4 weeks).
+# Panel (c) also shows a simple baseline (gray dashed): a logistic regression
+# on two inputs, fit to the new-outbreak locality-weeks of 2023 and scored on
+# 2024's: log(1 + own cases in the previous 52 weeks) and nb10_log_lag1
+# (log(1 + cases within 10 km in the previous 4 weeks)). Final counts, as in
+# the models' hold-out predictions.
 # Average precision (AP) is in each legend; the gray dotted line is
 # the positive rate (what a random ranking scores). Both models are
 # scored on the localities they share, as in weekly_auc.py.
@@ -29,6 +34,7 @@ MODELS = {
 }
 COLOR = {"INLA zinb2+nb": "#257de0", "transformer+nb": "#f47230"}   # categorical slots 1, 2
 LOOKBACK = 4
+SEC = os.path.expanduser("~/pixelMalariaBrazil_secrets/twokm_weekly")
 OUT = f"{RES}/weekly/auc_pr_2024.pdf"
 TEXT, TEXT2, GRID = "#191919", "#666666", "#e5e5e5"
 
@@ -46,6 +52,35 @@ def new_outbreak_mask(cases):
         prior = c[:, j - LOOKBACK:j]
         m[:, j] = (~np.isnan(prior)).all(1) & (np.nan_to_num(prior) == 0).all(1) & ~np.isnan(c[:, j])
     return m
+
+
+def baseline(common):
+    """Baseline scores for 2024 (DataFrame unique_id x week), and the 2023 fit's coefficients."""
+    from sklearn.linear_model import LogisticRegression
+    m = pd.read_csv(f"{SEC}/merged.csv.gz", usecols=["unique_id", "year", "week", "cases"], dtype={"unique_id": str})
+    m = m[m.year.between(2022, 2024) & m.unique_id.isin(common)]
+    nb = pd.read_csv(f"{SEC}/neighbour_features_10km_4wk.csv.gz", usecols=["unique_id", "year", "week", "nb10_log_lag1"],
+                     dtype={"unique_id": str})
+    nb = nb[nb.year.between(2023, 2024) & nb.unique_id.isin(common)]
+    C = m.pivot_table(index="unique_id", columns=["year", "week"], values="cases", aggfunc="sum")
+    C = C.reindex(common).sort_index(axis=1)
+    c = np.nan_to_num(C.to_numpy())
+    cs = np.concatenate([np.zeros((len(c), 1)), np.cumsum(c, 1)], 1)
+    j = np.arange(c.shape[1])
+    own52 = cs[:, j] - cs[:, np.maximum(j - 52, 0)]          # cases in weeks t-52 .. t-1
+    quiet = np.zeros_like(c, bool)
+    for k in range(LOOKBACK, c.shape[1]):
+        quiet[:, k] = (c[:, k - LOOKBACK:k] == 0).all(1)
+    N = nb.pivot_table(index="unique_id", columns=["year", "week"], values="nb10_log_lag1").reindex(common)
+    N = N.reindex(columns=C.columns).to_numpy()
+    yrs = np.array([y for y, _ in C.columns])
+    X = np.stack([np.log1p(own52), np.nan_to_num(N)], -1)
+    tr = quiet & (yrs == 2023)[None, :] & ~np.isnan(N)
+    lr = LogisticRegression().fit(X[tr], (c[tr] > 0).astype(int))
+    te = yrs == 2024
+    score = lr.decision_function(X[:, te].reshape(-1, 2)).reshape(len(common), te.sum())
+    weeks = [w for y, w in C.columns if y == 2024]
+    return pd.DataFrame(score, index=common, columns=weeks), lr.coef_[0]
 
 
 def style(ax, title):
@@ -89,13 +124,22 @@ def main():
             ax.plot(r, p, color=COLOR[m], lw=2, label=f"{m}  AP {ap:.3f}")
             rows.append({"model": m, "set": which, "locality_weeks": int(keep.sum()),
                          "positives": int(y.sum()), "positive_rate": y.mean(), "average_precision": ap})
+        if which == "new":
+            b, coef = baseline(common)
+            sb = b.reindex(columns=d["cases"].columns).to_numpy()[keep]
+            p, r, _ = precision_recall_curve(y, sb)
+            ap = average_precision_score(y, sb)
+            ax.plot(r, p, "--", color=TEXT2, lw=1.5, label=f"baseline: own 52 wk + nbrs 4 wk  AP {ap:.3f}")
+            rows.append({"model": "baseline (logistic, own 52wk + nb10 4wk)", "set": which, "locality_weeks": int(keep.sum()),
+                         "positives": int(y.sum()), "positive_rate": y.mean(), "average_precision": ap})
+            print(f"baseline coefficients (own52, nb10): {coef}")
         ax.axhline(y.mean(), color=TEXT2, ls=":", lw=1)
         ax.text(0.01, y.mean() + 0.01, f"random ranking {y.mean():.3f}", ha="left", va="bottom", fontsize=7.5, color=TEXT2)
         ax.set_xlim(0, 1)
         ax.set_ylim(0, 1)
         ax.set_xlabel("recall", color=TEXT2, fontsize=9)
         ax.set_ylabel("precision", color=TEXT2, fontsize=9)
-        ax.legend(fontsize=8, frameon=False, loc="upper right")
+        ax.legend(fontsize=7.5, frameon=False, loc="upper right")
         n, k = int(keep.sum()), int(y.sum())
         style(ax, (f"(b) precision-recall, all locality-weeks" if which == "all" else
                    f"(c) precision-recall, new outbreaks ({LOOKBACK} wk quiet)")
