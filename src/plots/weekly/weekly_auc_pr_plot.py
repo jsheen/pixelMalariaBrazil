@@ -121,7 +121,7 @@ def main():
             y, s = (c[keep] > 0).astype(int), e[keep]
             p, r, _ = precision_recall_curve(y, s)
             ap = average_precision_score(y, s)
-            ax.plot(r, p, color=COLOR[m], lw=2, label=f"{m}  AP {ap:.3f}")
+            ax.plot(p, r, color=COLOR[m], lw=2, label=f"{m}  AP {ap:.3f}")
             rows.append({"model": m, "set": which, "locality_weeks": int(keep.sum()),
                          "positives": int(y.sum()), "positive_rate": y.mean(), "average_precision": ap})
         if which == "new":
@@ -129,16 +129,16 @@ def main():
             sb = b.reindex(columns=d["cases"].columns).to_numpy()[keep]
             p, r, _ = precision_recall_curve(y, sb)
             ap = average_precision_score(y, sb)
-            ax.plot(r, p, "--", color=TEXT2, lw=1.5, label=f"baseline: own 52 wk + nbrs 4 wk  AP {ap:.3f}")
+            ax.plot(p, r, "--", color=TEXT2, lw=1.5, label=f"baseline: own 52 wk + nbrs 4 wk  AP {ap:.3f}")
             rows.append({"model": "baseline (logistic, own 52wk + nb10 4wk)", "set": which, "locality_weeks": int(keep.sum()),
                          "positives": int(y.sum()), "positive_rate": y.mean(), "average_precision": ap})
             print(f"baseline coefficients (own52, nb10): {coef}")
-        ax.axhline(y.mean(), color=TEXT2, ls=":", lw=1)
-        ax.text(0.01, y.mean() + 0.01, f"random ranking {y.mean():.3f}", ha="left", va="bottom", fontsize=7.5, color=TEXT2)
+        ax.axvline(y.mean(), color=TEXT2, ls=":", lw=1)
+        ax.text(y.mean() + 0.005, 0.3, f"random ranking {y.mean():.3f}", ha="left", va="bottom", rotation=90, fontsize=7.5, color=TEXT2)
         ax.set_xlim(0, 1)
         ax.set_ylim(0, 1)
-        ax.set_xlabel("recall", color=TEXT2, fontsize=9)
-        ax.set_ylabel("precision", color=TEXT2, fontsize=9)
+        ax.set_xlabel("precision", color=TEXT2, fontsize=9)
+        ax.set_ylabel("recall", color=TEXT2, fontsize=9)
         ax.legend(fontsize=7.5, frameon=False, loc="upper right")
         n, k = int(keep.sum()), int(y.sum())
         style(ax, (f"(b) precision-recall, all locality-weeks" if which == "all" else
