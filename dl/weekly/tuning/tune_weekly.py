@@ -1,9 +1,9 @@
-"""One setting of the weekly transformer's random search: train on 2006-2022, early stopping and score on 2023. 2024 is removed from the
+"""One setting of the weekly transformer's random search, with one seed: train on 2006-2022, early stopping and score on 2023. 2024 is removed from the
 data on loading, so it cannot take part.
-    python dl/weekly/tuning/tune_weekly.py --panel PANEL.npz --config 0 [--out results/weekly/dl/tuning]
+    python dl/weekly/tuning/tune_weekly.py --panel PANEL.npz --config 0 --seed 324 [--out results/weekly/dl/tuning]
 Uses dl/weekly/train_weekly.py and dl/train.py unchanged (the same as stage 1 of the model in use). Training targets start in 2006 for both
 history lengths, so every setting learns from the same weeks. The panel's covariates are scaled on years up to 2023, as for the model in use.
-Writes OUT/config_XX/: history.csv, val_loss_by_locality.csv.gz (summed loss over 2023, no case counts), run.json (last, so a job that is
+Writes OUT/config_XX/seed_YYY/: history.csv, val_loss_by_locality.csv.gz (summed loss over 2023, no case counts), run.json (last, so a job that is
 stopped and requeued starts again, and a finished one is skipped).
 """
 import argparse
@@ -24,19 +24,19 @@ from model import hurdle_nll                              # noqa: E402
 
 T = W.T
 FIRST, VAL = 2006, 2023
-FIXED = dict(heads=4, batch=4096, warmup=300, epochs=20, patience=3, seed=324)
+FIXED = dict(heads=4, batch=4096, warmup=300, epochs=20, patience=3)
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--panel", required=True); ap.add_argument("--config", type=int, required=True)
+    ap.add_argument("--panel", required=True); ap.add_argument("--config", type=int, required=True); ap.add_argument("--seed", type=int, required=True)
     ap.add_argument("--out", default="results/weekly/dl/tuning"); ap.add_argument("--device", default="auto")
     ap.add_argument("--max-steps", type=int, default=0, help="cap steps per epoch (smoke tests)"); ap.add_argument("--epochs", type=int, default=None)
     c = ap.parse_args()
-    row = pd.read_csv(HERE / "configs.csv").set_index("config").loc[c.config]
+    row = pd.read_json(HERE / "configs.json").set_index("config").loc[c.config]
     cfg = {k: (float(v) if k in ("lr", "weight_decay", "dropout") else int(v)) for k, v in row.items()}
-    a = SimpleNamespace(**FIXED, **cfg, max_steps=c.max_steps); a.epochs = c.epochs or a.epochs
-    out = Path(c.out).expanduser() / f"config_{c.config:02d}"
+    a = SimpleNamespace(**FIXED, **cfg, seed=c.seed, max_steps=c.max_steps); a.epochs = c.epochs or a.epochs
+    out = Path(c.out).expanduser() / f"config_{c.config:02d}/seed_{c.seed}"
     if (out / "run.json").exists():
         print(f"{out} is done; skipped"); return
     out.mkdir(parents=True, exist_ok=True)
@@ -50,7 +50,7 @@ def main():
     assert p.year.max() == VAL and p.X.shape[1] == p.cases.shape[1] == len(p.moy) == p.n_t
     assert p.year[104] == FIRST and p.week[104] == 1, "the longest history must reach the first training week"
 
-    print(f"config {c.config}: {cfg}  device={dev}  {p.n_loc} localities x {p.n_t} weeks, {p.year.min()}-{p.year.max()}", flush=True)
+    print(f"config {c.config}, seed {c.seed}: {cfg}  device={dev}  {p.n_loc} localities x {p.n_t} weeks, {p.year.min()}-{p.year.max()}", flush=True)
     t0 = time.time()
     model, hist = T.fit(p, a, range(FIRST, VAL), [VAL], log=lambda s: print(s, flush=True))
     hist.to_csv(out / "history.csv", index=False)
@@ -61,7 +61,7 @@ def main():
     li = loc.cpu().numpy()
     pd.DataFrame({"unique_id": p.ids, "loss": np.bincount(li, ll, p.n_loc), "weeks": np.bincount(li, minlength=p.n_loc)}).to_csv(
         out / "val_loss_by_locality.csv.gz", index=False)
-    r = {"config": c.config, **cfg, "parameters": sum(v.numel() for v in model.parameters()), "best_epoch": int(best.epoch), "epochs_run": len(hist),
+    r = {"config": c.config, "seed": c.seed, **cfg, "parameters": sum(v.numel() for v in model.parameters()), "best_epoch": int(best.epoch), "epochs_run": len(hist),
          "val_nll": float(ll.mean()), "val_capture5": float(best.val_capture5), "minutes": round((time.time() - t0) / 60, 1), "device": str(dev), "max_steps": c.max_steps}
     (out / "run.json").write_text(json.dumps(r, indent=1)); print(r)
 

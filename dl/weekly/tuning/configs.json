@@ -1,0 +1,22 @@
+[
+ {"config":0,"lr":0.001,"weight_decay":0.0001,"dropout":0.1,"d":64,"layers":3,"loc_dim":16,"window":104},
+ {"config":1,"lr":0.000229,"weight_decay":0.00258,"dropout":0.3,"d":64,"layers":3,"loc_dim":8,"window":52},
+ {"config":2,"lr":0.00172,"weight_decay":0.0000136,"dropout":0.2,"d":32,"layers":4,"loc_dim":32,"window":104},
+ {"config":3,"lr":0.00282,"weight_decay":0.0114,"dropout":0.3,"d":32,"layers":3,"loc_dim":16,"window":52},
+ {"config":4,"lr":0.000678,"weight_decay":0.00116,"dropout":0.2,"d":128,"layers":4,"loc_dim":4,"window":104},
+ {"config":5,"lr":0.000351,"weight_decay":0.00148,"dropout":0.1,"d":64,"layers":3,"loc_dim":32,"window":104},
+ {"config":6,"lr":0.000142,"weight_decay":0.000947,"dropout":0.0,"d":32,"layers":2,"loc_dim":4,"window":52},
+ {"config":7,"lr":0.000296,"weight_decay":0.082,"dropout":0.2,"d":128,"layers":4,"loc_dim":16,"window":52},
+ {"config":8,"lr":0.000437,"weight_decay":0.0000103,"dropout":0.1,"d":128,"layers":3,"loc_dim":4,"window":104},
+ {"config":9,"lr":0.00012,"weight_decay":0.000127,"dropout":0.1,"d":64,"layers":3,"loc_dim":16,"window":104},
+ {"config":10,"lr":0.000272,"weight_decay":0.0000829,"dropout":0.0,"d":128,"layers":2,"loc_dim":16,"window":52},
+ {"config":11,"lr":0.000748,"weight_decay":0.000189,"dropout":0.0,"d":32,"layers":2,"loc_dim":32,"window":52},
+ {"config":12,"lr":0.00024,"weight_decay":0.00457,"dropout":0.0,"d":128,"layers":4,"loc_dim":16,"window":52},
+ {"config":13,"lr":0.00145,"weight_decay":0.00622,"dropout":0.2,"d":64,"layers":2,"loc_dim":4,"window":52},
+ {"config":14,"lr":0.000159,"weight_decay":0.000175,"dropout":0.1,"d":32,"layers":2,"loc_dim":8,"window":52},
+ {"config":15,"lr":0.000175,"weight_decay":0.000698,"dropout":0.0,"d":64,"layers":3,"loc_dim":32,"window":104},
+ {"config":16,"lr":0.00159,"weight_decay":0.00522,"dropout":0.1,"d":128,"layers":4,"loc_dim":16,"window":52},
+ {"config":17,"lr":0.00128,"weight_decay":0.0000172,"dropout":0.0,"d":128,"layers":2,"loc_dim":8,"window":52},
+ {"config":18,"lr":0.00217,"weight_decay":0.0318,"dropout":0.1,"d":32,"layers":2,"loc_dim":4,"window":104},
+ {"config":19,"lr":0.000121,"weight_decay":0.000068,"dropout":0.0,"d":64,"layers":4,"loc_dim":32,"window":52}
+]
