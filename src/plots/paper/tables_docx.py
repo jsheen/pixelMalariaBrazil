@@ -1,6 +1,7 @@
-"""Word files of Table 1 (accuracy of the weekly forecasts) and Tables S1 (the methods), S2 (their performance) and S3 (AUC by state).
-Reads results/paper: table_accuracy.csv (tables.py), table_last_year.csv (tables_last_year.py), targeting_intervals.csv (figureS9.py), table_counts.csv (tables_counts.py), table_accuracy_intervals.csv (tables_intervals.py).
-    python src/plots/paper/tables_docx.py       needs python-docx; writes Table1, TableS1, TableS2 and TableS3.docx in the paper folder's Tables
+"""Word files of Table 1 (accuracy of the weekly forecasts) and Tables S1 (the methods), S2 (their performance), S3 (AUC by state) and S4 (random search of the transformer's settings).
+Reads results/paper: table_accuracy.csv (tables.py), table_last_year.csv (tables_last_year.py), targeting_intervals.csv (figureS9.py), table_counts.csv (tables_counts.py), table_accuracy_intervals.csv (tables_intervals.py);
+and results/weekly/dl/tuning/tuning_table.csv (dl/weekly/tuning/compare_tuning.py).
+    python src/plots/paper/tables_docx.py       needs python-docx; writes Table1 and TableS1 to TableS4.docx in the paper folder's Tables
 """
 import os
 from pathlib import Path
@@ -162,3 +163,17 @@ table("TableS3", ("Table S3.", "AUC of the weekly malaria forecasts in 2024, by 
       "locality in the previous 4 weeks). With cases: number and share of locality-weeks with cases. Logistic: regression on the locality's own cases in the past 52 weeks and cases within 10 km in the past 4 weeks, fitted to 2023. "
       "All use final case counts as inputs. Bold: highest AUC in each row and group. States are listed only if they had enough cases: Maranhão had 7 locality-weeks with cases and Tocantins none; both are included in "
       "All, the whole Brazilian Amazon. Because each AUC compares localities within one area, the value for the whole Amazon is not an average of the states.", size=9)
+
+tu = pd.read_csv(T_DIR.parent / "weekly/dl/tuning/tuning_table.csv"); assert len(tu) == 20 and tu.val_nll.is_monotonic_increasing
+num = lambda v: f"{v:.6f}".rstrip("0").rstrip("."); sg = lambda v: f"{1000 * v:.2f}".replace("-", "−").replace("−0.00", "0.00")  # noqa: E731
+rows = [[(x, u.config == 0) for x in ("Current" if u.config == 0 else str(int(u.config)), num(u.lr), num(u.weight_decay), num(u.dropout) if u.dropout else "0", str(int(u.d)), str(int(u.layers)), str(int(u.loc_dim)),
+          str(int(u.window)), f"{int(u.parameters):,}", f"{u.val_nll:.4f} ({u.seed_sd:.4f})", "–" if u.config == 0 else f"{sg(u.difference)} ({sg(u.lo95)} to {sg(u.hi95)})",
+          "–" if u.config == 0 else f"{int(u.seeds_better)} of 3", f"{100 * u.val_capture5:.1f}")] for u in tu.itertuples()]
+table("TableS4", ("Table S4.", "Random search of the weekly transformer's settings, scored on 2023."), [],
+      ["Setting", "Learning rate", "Weight decay", "Dropout", "Numbers per week", "Layers", "Numbers per locality", "Weeks of history", "Parameters", "Loss, mean (SD)", "Difference in loss × 1,000 (95% interval)", "Seeds better", "Cases reached (%)"],
+      rows, [0.6, 0.66, 0.68, 0.6, 0.62, 0.5, 0.62, 0.58, 0.75, 1.0, 1.25, 0.54, 0.6],
+      "The 20 settings are the one in use (Current, bold) and 19 drawn at random before any run: learning rate from 0.0001 to 0.003 and weight decay from 0.00001 to 0.1 (log scale), dropout 0 to 0.3, 32, 64 or 128 numbers per week, 2 to 4 layers, 4 to 32 numbers per locality, "
+      "and 52 or 104 weeks of history. Each was trained with 3 random seeds on 2006–2022 and scored on 2023, with training stopped after 3 passes without improvement (at most 20 passes); 2024 was not used. Rows are in order of loss. Loss: mean negative log-likelihood of the number of cases per locality-week, "
+      "averaged over the seeds (SD: between seeds); lower is better. Difference: from the current setting, negative if better; 95% intervals from 1,000 resamples of the municipalities. Seeds better: seeds with a lower loss than the current setting with the same seed. "
+      "Cases reached: share of 2023 cases in the 5% of localities ranked highest each week. Rule set before the search: change the setting only if the one with the lowest loss had an interval entirely below zero and a lower loss with all 3 seeds. None did, so the current setting was kept. "
+      "The search was done after the current model had been tested on 2024. Not varied: 4 attention heads, 4,096 locality-weeks per batch.", size=8.5, landscape=True)

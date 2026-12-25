@@ -78,7 +78,7 @@ the numbers behind them to `results/paper/`. Each script's header gives its inpu
 | S11: weekly visits, example map | `figureS11.py` | |
 | S12: limits of the data | `figureS12.py` | `outline_areas.R` |
 | S13: differences between methods | `figureS13.py` | |
-| Table 1, Tables S1–S3 | `tables_docx.py` | in order: `tables.py`, `tables_last_year.py`, `tables_intervals.py`, `tables_information.py`, `tables_counts.py`, `figureS9.py` |
+| Table 1, Tables S1–S4 | `tables_docx.py` | in order: `tables.py`, `tables_last_year.py`, `tables_intervals.py`, `tables_information.py`, `tables_counts.py`, `figureS9.py`; for S4, the random search in `dl/weekly/tuning/` (`submit_tuning.sh` on the cluster, then `compare_tuning.py`) |
 
 Shared code: `common.py` (style, paths), `fits.py` (observed and predicted cases), `timing.py`, `forecast_performance.py`, and
 `logistic_targeting.py` (the logistic baseline).
