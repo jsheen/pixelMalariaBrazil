@@ -4,9 +4,13 @@ A weekly copy of the monthly data build, by Brazilian epidemiological week (sema
 Saturday; week 1 holds 4 January; 52 or 53 weeks a year; written `YYYY-Www`, e.g. `2025-W07`). Nothing in the
 monthly build is changed: the weekly scripts live in `pipeline/weekly/`, `src/data/weekly/` and `gee/weekly/`, read
 `pipeline/weekly/config.yml`, and write to `~/pixelMalariaBrazil_secrets/twokm_weekly/` and `.../realtime_weekly/`.
-The models (`cluster/`, `dl/`), plots and app are still monthly.
+The weekly models, plots
+and page also sit beside the monthly ones: see "Weekly models" in the [main README](../../README.md#weekly-models).
 
-**Not run yet** beyond the nowcast check below: the Earth Engine pulls and the history build have not been run.
+**Status (December 2026):** the history build (2004–2024) has been run and the weekly models are fitted to it. Real-time inputs
+have been rebuilt for every week of 2024, to test the models with what was known at the time (`app/weekly/prepare_realtime_weekly.R`,
+`app/neighbours/prepare_realtime_weekly_zinb2_nb.R`, `dl/weekly/predict_realtime_weekly.py`). The live update for a new week
+(`run_week.sh`, below) has no saved output yet.
 
 ## History (weekly `merged.csv`)
 
@@ -29,7 +33,7 @@ don't carry the processed fields of `d_1.csv`); starts in 2004 (the raw SIVEP re
 there). Yearly MapBiomas totals are spread over the epi weeks of the same-numbered epi year (up to 3 days off at
 each end); week 53 uses week 52's seasonal profile; the January 2020 Alerta backlog (epi weeks 1–5 of 2020) is
 spread over 2020 as in the monthly build. Each week takes the ONI_lag1 of the month holding its Wednesday.
-About 17 million rows (15k localities × ~1,100 weeks): 4.3 times the monthly file.
+16.7 million rows (15k localities × ~1,100 weeks): 4.3 times the monthly file.
 
 ## Real time
 
@@ -39,7 +43,3 @@ the first plan day (the week's Sunday + `weekly.plan_offset_days`, default Monda
 
 Nowcast as in the monthly version, by week: delay = days from the week's Sunday to entry; completeness by state
 from the last 156 complete weeks; a week is complete after 26 weeks.
-
-## Open questions
-
-- The weekly models (time effects, lags, the transformer's window, weekly budgets in the app) are the next pass.
